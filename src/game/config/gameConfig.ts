@@ -1,0 +1,28 @@
+import Phaser from 'phaser';
+import { GAME_HEIGHT, GAME_WIDTH } from './constants';
+import { BootScene } from '../scenes/BootScene';
+import { PreloadScene } from '../scenes/PreloadScene';
+import { MainMenuScene } from '../scenes/MainMenuScene';
+import { TutorialScene } from '../scenes/TutorialScene';
+import { GameScene } from '../scenes/GameScene';
+import { PauseScene } from '../scenes/PauseScene';
+import { ResultScene } from '../scenes/ResultScene';
+import { LevelSummaryScene } from '../scenes/LevelSummaryScene';
+import { KnowledgeReviewScene } from '../scenes/KnowledgeReviewScene';
+import { JourneyStartScene } from '../scenes/JourneyStartScene';
+
+export const gameConfig: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: GAME_WIDTH,
+  height: GAME_HEIGHT,
+  parent: 'game-root',
+  backgroundColor: '#030712',
+  render: { antialias: true, pixelArt: false, roundPixels: true },
+  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH, width: GAME_WIDTH, height: GAME_HEIGHT },
+  physics: {
+    default: 'arcade',
+    arcade: { gravity: { x: 0, y: 0 }, debug: false, fps: 60, fixedStep: true },
+  },
+  scene: [BootScene, PreloadScene, MainMenuScene, TutorialScene, JourneyStartScene, GameScene, PauseScene, LevelSummaryScene, ResultScene, KnowledgeReviewScene],
+  banner: false,
+};
