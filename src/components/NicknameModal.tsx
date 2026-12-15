@@ -57,7 +57,8 @@ export function NicknameModal() {
   return (
     <div className="absolute inset-0 z-[60] grid place-items-center bg-slate-950/80 px-5 backdrop-blur-md" onPointerDown={stop} onPointerUp={stop} onClick={stop} role="dialog" aria-modal="true" aria-labelledby="nickname-title">
       <div className="settings-card w-full max-w-md p-7 text-white">
-        <h2 id="nickname-title" className="mt-1 text-2xl font-bold">Chọn biệt danh</h2>
+        <div className="font-display text-[10px] font-bold uppercase tracking-[0.26em] text-cyan-300">Hồ sơ đặc vụ</div>
+        <h2 id="nickname-title" className="font-display mt-1 text-2xl font-bold">Chọn biệt danh</h2>
         <p className="mt-2 text-sm text-slate-400">{onlineAvailable ? 'Chơi xếp hạng bằng danh tính ẩn danh của trình duyệt hoặc luyện tập cục bộ.' : 'Chế độ xếp hạng đang chờ cấu hình Supabase.'}</p>
         <input autoFocus maxLength={16} disabled={busy} value={nickname} onChange={(event) => { setNickname(event.target.value); setError(''); }} onKeyDown={(event) => { if (event.key === 'Enter' && (!needsCaptcha || captchaToken)) void submit(onlineAvailable ? 'ranked' : 'practice'); }} className="mt-6 w-full rounded-md border border-cyan-700 bg-slate-950 px-4 py-3 text-base font-semibold text-cyan-50 outline-none transition focus:border-cyan-300" placeholder="Ví dụ: Minh Anh" aria-describedby="nickname-error" />
         <div id="nickname-error" aria-live="polite" className="mt-2 min-h-5 text-xs text-rose-300">{error}</div>

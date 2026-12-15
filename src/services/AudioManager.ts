@@ -1,6 +1,17 @@
 import { eventBridge } from '../game/core/EventBridge';
 
-type SoundName = 'jump' | 'dash' | 'collect' | 'drop' | 'correct' | 'incorrect' | 'portal' | 'interact';
+type SoundName =
+  | 'jump'
+  | 'dash'
+  | 'collect'
+  | 'drop'
+  | 'correct'
+  | 'incorrect'
+  | 'portal'
+  | 'interact'
+  | 'footstep'
+  | 'land'
+  | 'victory';
 
 class AudioManager {
   private context: AudioContext | null = null;
@@ -9,6 +20,7 @@ class AudioManager {
   private muted = false;
 
   unlock(): void {
+    if (typeof window === 'undefined') return;
     if (!this.context) this.context = new AudioContext();
     if (this.context.state === 'suspended') void this.context.resume();
   }
@@ -30,19 +42,43 @@ class AudioManager {
   play(name: SoundName): void {
     this.unlock();
     if (!this.context || this.muted) return;
-    const recipes: Record<SoundName, [number, number, number, OscillatorType]> = {
-      jump: [260, 520, 0.12, 'sine'],
-      dash: [160, 70, 0.16, 'sawtooth'],
-      collect: [460, 920, 0.18, 'sine'],
-      drop: [260, 150, 0.12, 'triangle'],
-      correct: [440, 880, 0.4, 'sine'],
-      incorrect: [180, 95, 0.28, 'square'],
-      portal: [220, 1100, 0.7, 'sine'],
-      interact: [380, 520, 0.09, 'sine'],
+
+    if (name === 'footstep') {
+      this.tone(115, 65, 0.045, 'triangle', 0.045);
+      return;
+    }
+    if (name === 'land') {
+      this.tone(140, 52, 0.09, 'sine', 0.11);
+      return;
+    }
+    if (name === 'victory') {
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((freq, idx) => {
+        window.setTimeout(() => this.tone(freq, freq * 1.02, 0.36, 'triangle', 0.13), idx * 120);
+      });
+      return;
+    }
+
+    const recipes: Record<Exclude<SoundName, 'footstep' | 'land' | 'victory'>, [number, number, number, OscillatorType, number]> = {
+      jump: [260, 540, 0.13, 'sine', 0.14],
+      dash: [220, 75, 0.16, 'sawtooth', 0.11],
+      collect: [480, 960, 0.18, 'triangle', 0.15],
+      drop: [280, 150, 0.12, 'triangle', 0.13],
+      correct: [440, 880, 0.32, 'triangle', 0.15],
+      incorrect: [175, 90, 0.28, 'sawtooth', 0.11],
+      portal: [220, 880, 0.65, 'sine', 0.15],
+      interact: [420, 580, 0.09, 'sine', 0.12],
     };
-    const [start, end, duration, type] = recipes[name];
-    this.tone(start, end, duration, type, 0.16);
-    if (name === 'correct') window.setTimeout(() => this.tone(660, 990, 0.25, 'sine', 0.12), 130);
+    const [start, end, duration, type, gainLevel] = recipes[name];
+    this.tone(start, end, duration, type, gainLevel);
+
+    if (name === 'collect') {
+      window.setTimeout(() => this.tone(720, 1080, 0.16, 'sine', 0.1), 70);
+    } else if (name === 'correct') {
+      window.setTimeout(() => this.tone(659.25, 987.77, 0.28, 'sine', 0.13), 120);
+    } else if (name === 'portal') {
+      window.setTimeout(() => this.tone(330, 1320, 0.55, 'triangle', 0.1), 90);
+    }
   }
 
   startMusic(customNotes?: number[]): void {
@@ -52,7 +88,15 @@ class AudioManager {
     let index = 0;
     const notes = customNotes ?? [110, 138.59, 164.81, 138.59, 123.47, 164.81, 185, 146.83];
     const pulse = () => {
-      if (!this.muted) this.tone(notes[index++ % notes.length], notes[(index + 1) % notes.length], 1.25, 'sine', 0.025);
+      if (!this.muted) {
+        const root = notes[index % notes.length];
+        const next = notes[(index + 1) % notes.length];
+        index += 1;
+        this.tone(root, next, 1.35, 'sine', 0.024, 900);
+        if (index % 2 === 0) {
+          this.tone(root * 0.5, root * 0.5, 1.8, 'triangle', 0.018, 420);
+        }
+      }
     };
     pulse();
     this.musicTimer = window.setInterval(pulse, 1350);
@@ -63,7 +107,7 @@ class AudioManager {
     this.musicTimer = null;
   }
 
-  private tone(start: number, end: number, duration: number, type: OscillatorType, level: number): void {
+  private tone(start: number, end: number, duration: number, type: OscillatorType, level: number, filterHz?: number): void {
     if (!this.context) return;
     const now = this.context.currentTime;
     const oscillator = this.context.createOscillator();
@@ -71,10 +115,19 @@ class AudioManager {
     oscillator.type = type;
     oscillator.frequency.setValueAtTime(start, now);
     oscillator.frequency.exponentialRampToValueAtTime(Math.max(20, end), now + duration);
+
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, level * this.volume), now + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-    oscillator.connect(gain).connect(this.context.destination);
+
+    if (filterHz) {
+      const filter = this.context.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(filterHz, now);
+      oscillator.connect(filter).connect(gain).connect(this.context.destination);
+    } else {
+      oscillator.connect(gain).connect(this.context.destination);
+    }
     oscillator.start(now);
     oscillator.stop(now + duration + 0.03);
   }

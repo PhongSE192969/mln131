@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
+import { COLORS } from '../config/constants';
 import { eventBridge } from '../core/EventBridge';
 import { audioManager } from '../../services/AudioManager';
-import { addButton } from './SceneUi';
+import { addButton, addPanel } from './SceneUi';
 import { sessionManager } from '../managers/SessionManager';
 import type { LevelId } from '../types/game';
 import { rankedJourney, type PlayMode } from '../../services/gameSessionService';
@@ -22,12 +23,16 @@ export class PauseScene extends Phaser.Scene {
       if (!ranked) sessionManager.addPausedTime(performance.now() - pauseStartedAt);
     });
     eventBridge.emit('hud:hide', undefined);
-    this.add.rectangle(640, 360, 1280, 720, 0x020617, 0.76);
-    this.add.rectangle(640, 360, 610, ranked ? 580 : 480, 0x07111f, 0.98).setStrokeStyle(2, 0x22d3ee, 0.65);
-    this.add.text(640, 170, 'NHIỆM VỤ TẠM DỪNG', { fontFamily: 'Arial', fontSize: '30px', fontStyle: 'bold', color: '#e0f2fe', letterSpacing: 3 }).setOrigin(0.5);
-    const note = this.add.text(640, 211, ranked ? 'Phiên xếp hạng vẫn tính thời gian khi tạm dừng' : 'Đồng hồ luyện tập đã dừng', {
-      fontFamily: 'Arial', fontSize: '14px', color: '#94a3b8', align: 'center', wordWrap: { width: 510 },
+    this.add.rectangle(640, 360, 1280, 720, 0x020617, 0.78);
+    addPanel(this, 640, 360, 620, ranked ? 580 : 480, COLORS.cyan, 0.96);
+
+    this.add.text(640, 168, 'NHIỆM VỤ TẠM DỪNG', {
+      fontFamily: 'Chakra Petch, Arial, sans-serif', fontSize: '30px', fontStyle: 'bold', color: '#e0f2fe', letterSpacing: 3,
     }).setOrigin(0.5);
+    const note = this.add.text(640, 210, ranked ? 'Phiên xếp hạng vẫn tính thời gian khi tạm dừng' : 'Đồng hồ luyện tập đã tạm dừng', {
+      fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: '14px', color: '#94a3b8', align: 'center', wordWrap: { width: 510 },
+    }).setOrigin(0.5);
+
     addButton(this, 640, 285, 'TIẾP TỤC', () => this.resume(), true);
     addButton(this, 640, 360, ranked ? 'ĐỒNG BỘ TIẾN ĐỘ' : 'KHỞI ĐỘNG LẠI', () => {
       if (!ranked) sessionManager.restartLevel(this.levelId);
@@ -35,7 +40,7 @@ export class PauseScene extends Phaser.Scene {
       if (ranked) this.scene.start('JourneyStartScene', { nickname: rankedJourney.progress?.nickname, mode: 'ranked' });
       else this.scene.start('GameScene', { levelId: this.levelId });
     });
-    addButton(this, 640, 435, 'CÀI ĐẶT ÂM THANH', () => eventBridge.emit('ui:settings', undefined));
+    addButton(this, 640, 435, 'CÀI ĐẶT ÂM THANH & ĐỒ HỌA', () => eventBridge.emit('ui:settings', undefined));
     addButton(this, 640, 510, 'VỀ TRANG CHÍNH', () => {
       audioManager.stopMusic();
       this.scene.stop('GameScene');

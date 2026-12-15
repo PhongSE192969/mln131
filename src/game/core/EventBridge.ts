@@ -1,5 +1,6 @@
 import type { HudState } from '../types/game';
 import type { JourneyOptions } from '../../services/gameSessionService';
+import type { GraphicsQuality } from '../../services/graphicsSettings';
 
 type GameEvents = {
   'hud:update': HudState;
@@ -13,6 +14,7 @@ type GameEvents = {
   'game:nickname': JourneyOptions;
   'ui:leaderboard': undefined;
   'audio:changed': { volume: number; muted: boolean };
+  'graphics:changed': { quality: GraphicsQuality };
 };
 
 type Handler<T> = (payload: T) => void;

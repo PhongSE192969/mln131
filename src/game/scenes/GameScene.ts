@@ -6,6 +6,7 @@ import { levelsById, nextLevelId } from '../levels/levelCatalog';
 import { withinRadius } from '../systems/proximity';
 import { MissionState, type AnswerOption, type FeedbackState, type GameResult, type HudState, type LevelDefinition, type LevelId } from '../types/game';
 import { audioManager } from '../../services/AudioManager';
+import { graphicsSettings } from '../../services/graphicsSettings';
 import { sessionManager } from '../managers/SessionManager';
 import { rankedJourney, type PlayMode } from '../../services/gameSessionService';
 import { practiceQuestion, type VisibleQuestion } from '../../services/questionService';
@@ -21,13 +22,20 @@ export class GameScene extends Phaser.Scene {
   private barriers!: Phaser.Physics.Arcade.StaticGroup;
   private movingPlatforms: MovingPlatform[] = [];
   private terminal!: Phaser.GameObjects.Image;
+  private terminalGlow?: Phaser.GameObjects.Image;
   private checkpoint!: Phaser.GameObjects.Image;
+  private checkpointGlow?: Phaser.GameObjects.Image;
   private portal!: Phaser.GameObjects.Image;
-  private background!: Phaser.GameObjects.TileSprite;
+  private portalGlow?: Phaser.GameObjects.Image;
+  private portalRing?: Phaser.GameObjects.Image;
+  private background!: Phaser.GameObjects.Image;
+  private midground?: Phaser.GameObjects.TileSprite;
   private capsules = new Map<string, CapsuleSprite>();
   private capsuleLabels = new Map<string, Phaser.GameObjects.Text>();
+  private capsuleAuras = new Map<string, Phaser.GameObjects.Image>();
   private carriedAnswerId: string | null = null;
   private carriedVisual!: Phaser.GameObjects.Image;
+  private carriedGlow?: Phaser.GameObjects.Image;
   private interactKey!: Phaser.Input.Keyboard.Key;
   private dropKey!: Phaser.Input.Keyboard.Key;
   private hintKey!: Phaser.Input.Keyboard.Key;
@@ -51,7 +59,9 @@ export class GameScene extends Phaser.Scene {
   private unsubscribePause?: () => void;
   private unsubscribeResume?: () => void;
   private reactorCores: Phaser.GameObjects.Image[] = [];
+  private reactorBeams: Phaser.GameObjects.Rectangle[] = [];
   private capsuleColliders: Phaser.Physics.Arcade.Collider[] = [];
+  private wayfinder?: Phaser.GameObjects.Text;
   private mode: PlayMode = 'practice';
   private question: VisibleQuestion | null = null;
   private onlineState: HudState['online'];
@@ -78,7 +88,20 @@ export class GameScene extends Phaser.Scene {
     this.physics.add.collider(this.player, this.barriers);
     this.movingPlatforms.forEach((platform) => this.physics.add.collider(this.player, platform.image));
 
-    this.carriedVisual = this.add.image(0, 0, 'capsule').setScale(0.72).setVisible(false).setDepth(30).setTint(this.level.accent);
+    if (graphicsSettings.isHigh()) {
+      this.carriedGlow = this.add.image(0, 0, 'glow-pool').setScale(0.52).setVisible(false).setDepth(29).setTint(this.level.accent).setBlendMode(Phaser.BlendModes.ADD);
+    }
+    this.carriedVisual = this.add.image(0, 0, 'capsule').setScale(0.76).setVisible(false).setDepth(30).setTint(this.level.accent);
+
+    this.wayfinder = this.add.text(0, 0, '', {
+      fontFamily: 'Chakra Petch, Arial, sans-serif',
+      fontSize: '12px',
+      fontStyle: 'bold',
+      color: '#ecfeff',
+      backgroundColor: '#020617cc',
+      padding: { x: 8, y: 4 },
+    }).setScrollFactor(0).setDepth(45).setVisible(false);
+
     const keyboard = this.input.keyboard!;
     this.interactKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E);
     this.dropKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.Q);
@@ -86,16 +109,21 @@ export class GameScene extends Phaser.Scene {
     this.escapeKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC);
 
     this.cameras.main.setBounds(0, 0, this.level.worldWidth, WORLD_HEIGHT).setZoom(1);
-    this.cameras.main.startFollow(this.player, true, 0.08, 0.09, 0, 55).setDeadzone(220, 150).fadeIn(450, 3, 7, 18);
+    this.cameras.main.startFollow(this.player, true, 0.08, 0.09, 0, 55).setDeadzone(200, 140).fadeIn(450, 3, 7, 18);
     audioManager.startMusic(this.level.musicNotes);
     this.unsubscribePause = eventBridge.on('ui:pause', () => this.pauseGame());
     this.unsubscribeResume = eventBridge.on('ui:resume', () => this.publishHud(true));
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.cleanup());
     if (this.mode === 'ranked') window.addEventListener('online', this.reconnect);
+
+    this.showLevelBanner();
     this.showFeedback('info', `Cấp ${this.level.index}: ${this.level.name}. Hãy kích hoạt thiết bị đầu cuối.`, 3600);
     if (this.mode === 'ranked' && rankedJourney.progress) {
       const completed = this.level.questionIds.filter((id) => rankedJourney.progress!.completedQuestionIds.includes(id)).length;
-      this.reactorCores.slice(0, completed).forEach((core) => core.setTexture('core-on'));
+      this.reactorCores.slice(0, completed).forEach((core, idx) => {
+        core.setTexture('core-on');
+        this.reactorBeams[idx]?.setFillStyle(COLORS.green, 0.55);
+      });
       this.questionIndex = Math.min(completed, this.level.questionIds.length - 1);
       if (completed === this.level.questionIds.length) this.advanceAfterCorrect();
     }
@@ -107,16 +135,38 @@ export class GameScene extends Phaser.Scene {
     if (this.mode === 'practice') sessionManager.tick(delta);
     this.player.update(time);
     this.player.carryingPose(this.carriedAnswerId !== null);
-    this.background.tilePositionX = this.cameras.main.scrollX * 0.13;
-    this.carriedVisual.setPosition(this.player.x, this.player.y - 65).setFlipX(this.player.flipX);
+
+    // Subtle parallax & camera look-ahead
+    const cam = this.cameras.main;
+    const targetOffsetX = this.player.flipX ? 85 : -85;
+    cam.followOffset.x = Phaser.Math.Linear(cam.followOffset.x, targetOffsetX, 0.045);
+    const scrollNorm = Phaser.Math.Clamp(cam.scrollX / Math.max(1, this.level.worldWidth - GAME_WIDTH), 0, 1);
+    this.background.x = GAME_WIDTH / 2 + (0.5 - scrollNorm) * 140;
+    if (this.midground) this.midground.tilePositionX = cam.scrollX * 0.25;
+
+    this.carriedVisual.setPosition(this.player.x, this.player.y - 68).setFlipX(this.player.flipX);
+    this.carriedGlow?.setPosition(this.player.x, this.player.y - 68);
     this.updateMovingPlatforms(time);
+
+    const nearby = this.findNearbyCapsule();
     this.capsules.forEach((capsule, id) => {
       if (capsule.visible && capsule.y > WORLD_HEIGHT + 80) this.resetCapsule(id);
-      this.capsuleLabels.get(id)?.setPosition(capsule.x, capsule.y - 48).setVisible(capsule.visible);
+      this.capsuleLabels.get(id)?.setPosition(capsule.x, capsule.y - 52).setVisible(capsule.visible);
+      const aura = this.capsuleAuras.get(id);
+      if (aura) {
+        aura.setPosition(capsule.x, capsule.y).setVisible(capsule.visible);
+        aura.setScale(nearby === capsule ? 0.65 : 0.45);
+      }
     });
+
+    if (this.portalRing && this.portalUnlocked) {
+      this.portalRing.rotation += 0.015;
+    }
 
     if (this.player.y > WORLD_HEIGHT + 80) this.respawn();
     this.updateCheckpoint();
+    this.updateWayfinder();
+
     if (!this.navigationHelpShown && this.questionStartedAt > 0 && time - this.questionStartedAt > 45000 && this.missionState === MissionState.SEARCHING_ANSWER) {
       this.navigationHelpShown = true;
       this.showFeedback('info', 'Hỗ trợ định hướng: các viên đáp án phát sáng nằm dọc theo tuyến bệ phía trước.', 4200);
@@ -152,6 +202,7 @@ export class GameScene extends Phaser.Scene {
     this.lastHudTick = 0;
     this.lastPrompt = null;
     this.reactorCores = [];
+    this.reactorBeams = [];
     this.question = null;
     this.onlineState = this.mode === 'ranked' ? 'ready' : undefined;
     this.retryWhenOnline = undefined;
@@ -162,29 +213,122 @@ export class GameScene extends Phaser.Scene {
     return this.question!;
   }
 
+  private showLevelBanner(): void {
+    const container = this.add.container(GAME_WIDTH / 2, 138).setScrollFactor(0).setDepth(50).setAlpha(0);
+    const bg = this.add.rectangle(0, 0, 560, 74, 0x020617, 0.86).setStrokeStyle(1.5, this.level.accent, 0.85);
+    const title = this.add.text(0, -13, `CẤP ${this.level.index}  •  ${this.level.name.toUpperCase()}`, {
+      fontFamily: 'Chakra Petch, Arial, sans-serif', fontSize: '20px', fontStyle: 'bold', color: this.level.accentCss, letterSpacing: 3,
+    }).setOrigin(0.5);
+    const sub = this.add.text(0, 15, this.level.subtitle, {
+      fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: '13px', color: '#e2e8f0',
+    }).setOrigin(0.5);
+    container.add([bg, title, sub]);
+    this.tweens.add({
+      targets: container,
+      alpha: 1,
+      y: 152,
+      duration: 420,
+      ease: 'Cubic.out',
+      onComplete: () => {
+        this.time.delayedCall(2100, () => {
+          if (!this.scene.isActive()) return;
+          this.tweens.add({ targets: container, alpha: 0, y: 136, duration: 450, onComplete: () => container.destroy() });
+        });
+      },
+    });
+  }
+
   private createBackground(): void {
-    this.background = this.add.tileSprite(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, this.level.backgroundKey)
-      .setScrollFactor(0).setDepth(-20).setTint(0xb7c2d8);
-    this.add.tileSprite(this.level.worldWidth / 2, 735, this.level.worldWidth, 170, 'platform').setTileScale(1.3).setTint(0x07111f).setAlpha(0.5).setDepth(-4);
-    this.add.particles(0, 0, 'spark', {
-      x: { min: 0, max: this.level.worldWidth }, y: { min: 80, max: 600 }, lifespan: { min: 2400, max: 5000 },
-      speedY: { min: -10, max: -3 }, scale: { start: 0.35, end: 0 }, alpha: { start: 0.4, end: 0 }, frequency: 250, tint: this.level.accent,
-    }).setDepth(-10).setScrollFactor(0.45).setBlendMode(Phaser.BlendModes.ADD);
-    for (let x = 180; x < this.level.worldWidth; x += 390) {
-      this.add.rectangle(x, 748, 5, 22, this.level.accent, 0.55).setDepth(5);
-      this.add.rectangle(x + 16, 748, 23, 4, COLORS.violet, 0.45).setDepth(5);
+    // Rich full-bleed sky & cityscape without tiling seam
+    this.background = this.add.image(GAME_WIDTH / 2, GAME_HEIGHT / 2, this.level.backgroundKey)
+      .setDisplaySize(GAME_WIDTH + 220, GAME_HEIGHT + 90)
+      .setScrollFactor(0)
+      .setDepth(-20);
+
+    // Subtle atmospheric contrast veil so gameplay foreground remains crisp
+    this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x020617, 0.24)
+      .setScrollFactor(0)
+      .setDepth(-18);
+
+    // Midground architectural silhouettes per level
+    const midKey = `midground-${this.level.id}`;
+    if (this.textures.exists(midKey)) {
+      this.midground = this.add.tileSprite(GAME_WIDTH / 2, GAME_HEIGHT - 160, GAME_WIDTH, 320, midKey)
+        .setScrollFactor(0)
+        .setDepth(-12)
+        .setAlpha(0.82);
+    }
+
+    // Ground structural deck along bottom
+    const platKey = this.textures.exists(`platform-${this.level.id}`) ? `platform-${this.level.id}` : 'platform';
+    this.add.tileSprite(this.level.worldWidth / 2, 825, this.level.worldWidth, 120, platKey)
+      .setTileScale(1.2)
+      .setTint(0x09111e)
+      .setAlpha(0.7)
+      .setDepth(-4);
+
+    if (graphicsSettings.isHigh()) {
+      // Diagonal atmospheric light shafts
+      for (let x = 280; x < this.level.worldWidth; x += 680) {
+        const beam = this.add.polygon(x, 380, [0, 0, 140, 0, 260, 760, 80, 760], this.level.accent, 0.045)
+          .setScrollFactor(0.6)
+          .setDepth(-8)
+          .setBlendMode(Phaser.BlendModes.ADD);
+        this.tweens.add({ targets: beam, alpha: { from: 0.025, to: 0.065 }, duration: 2400 + (x % 500), yoyo: true, repeat: -1 });
+      }
+
+      // Ambient level particles
+      this.add.particles(0, 0, 'spark', {
+        x: { min: 0, max: this.level.worldWidth },
+        y: { min: 90, max: 660 },
+        lifespan: { min: 2600, max: 5200 },
+        speedY: { min: -14, max: -4 },
+        speedX: { min: -6, max: 6 },
+        scale: { start: 0.42, end: 0 },
+        alpha: { start: 0.55, end: 0 },
+        frequency: 190,
+        tint: this.level.accent,
+      }).setDepth(-9).setScrollFactor(0.55).setBlendMode(Phaser.BlendModes.ADD);
+    }
+
+    // Level-specific environmental storytelling props
+    if (this.level.id === 'level-1') {
+      for (let x = 240; x < this.level.worldWidth; x += 420) {
+        const lantern = this.add.image(x, 210 + (x % 3) * 28, 'prop-lantern').setScrollFactor(0.75).setDepth(-5);
+        this.tweens.add({ targets: lantern, angle: { from: -4, to: 4 }, duration: 1800 + (x % 400), yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+      }
+    } else if (this.level.id === 'level-2') {
+      for (let x = 350; x < this.level.worldWidth; x += 520) {
+        const dna = this.add.image(x, 320, 'prop-holo-dna').setScrollFactor(0.7).setDepth(-6).setAlpha(0.75);
+        this.tweens.add({ targets: dna, y: 300, alpha: { from: 0.5, to: 0.85 }, duration: 1900, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+      }
+    } else if (this.level.id === 'level-3') {
+      for (let x = 260; x < this.level.worldWidth; x += 480) {
+        const sign = this.add.rectangle(x, 420, 12, 110, 0xc084fc, 0.28).setScrollFactor(0.72).setDepth(-6).setStrokeStyle(1, 0xf472b6, 0.55);
+        this.tweens.add({ targets: sign, alpha: { from: 0.25, to: 0.65 }, duration: 1400, yoyo: true, repeat: -1 });
+      }
+    } else if (this.level.id === 'level-4') {
+      // Knowledge Reactor architectural frame behind the 4 cores
+      this.add.rectangle(1305, 305, 680, 118, 0x052e2b, 0.55)
+        .setScrollFactor(0.55)
+        .setDepth(-3)
+        .setStrokeStyle(2, 0x34d399, 0.5);
     }
   }
 
   private createPlatforms(): void {
+    const platKey = this.textures.exists(`platform-${this.level.id}`) ? `platform-${this.level.id}` : 'platform';
     this.platforms = this.physics.add.staticGroup();
     this.level.platforms.forEach(({ x, y, width }) => {
-      const platform = this.platforms.create(x + width / 2, y, 'platform') as Phaser.Physics.Arcade.Image;
-      platform.setDisplaySize(width, 34).setTint(this.level.accent).refreshBody().setDepth(4);
+      const platform = this.platforms.create(x + width / 2, y, platKey) as Phaser.Physics.Arcade.Image;
+      platform.setDisplaySize(width, 36).refreshBody().setDepth(4);
       if (y < 780) this.enableLandingOnly(platform);
     });
     this.movingPlatforms = (this.level.movingPlatforms ?? []).map((spec) => {
-      const image = this.physics.add.image(spec.x + spec.width / 2, spec.y, 'platform').setDisplaySize(spec.width, 34).setTint(this.level.accent).setImmovable(true).setDepth(5);
+      const image = this.physics.add.image(spec.x + spec.width / 2, spec.y, platKey)
+        .setDisplaySize(spec.width, 36)
+        .setImmovable(true)
+        .setDepth(5);
       (image.body as Phaser.Physics.Arcade.Body).setAllowGravity(false).setDirectControl();
       this.enableLandingOnly(image);
       return { image, originX: image.x, originY: image.y, axis: spec.axis, distance: spec.distance, duration: spec.duration };
@@ -193,7 +337,7 @@ export class GameScene extends Phaser.Scene {
     (this.level.barriers ?? []).forEach(({ x, y }) => {
       const barrier = this.barriers.create(x, y, 'energy-barrier') as Phaser.Physics.Arcade.Image;
       barrier.setTint(this.level.accent).refreshBody().setDepth(6);
-      this.tweens.add({ targets: barrier, alpha: { from: 0.5, to: 1 }, duration: 420, yoyo: true, repeat: -1 });
+      this.tweens.add({ targets: barrier, alpha: { from: 0.6, to: 1 }, duration: 380, yoyo: true, repeat: -1 });
     });
   }
 
@@ -213,15 +357,77 @@ export class GameScene extends Phaser.Scene {
   }
 
   private createObjectives(): void {
-    this.terminal = this.add.image(this.level.terminal.x, this.level.terminal.y, 'terminal').setDepth(8).setTint(this.level.accent);
-    this.add.text(this.level.terminal.x, this.level.terminal.y - 98, 'THIẾT BỊ TRI THỨC', { fontFamily: 'Arial', fontSize: '12px', color: this.level.accentCss, backgroundColor: '#07111fcc', padding: { x: 8, y: 4 } }).setOrigin(0.5).setDepth(9);
-    this.tweens.add({ targets: this.terminal, alpha: { from: 0.78, to: 1 }, duration: 760, yoyo: true, repeat: -1 });
-    this.checkpoint = this.add.image(this.level.checkpoint.x, this.level.checkpoint.y, 'checkpoint').setDepth(7).setTint(this.level.accent);
-    this.add.text(this.level.checkpoint.x, this.level.checkpoint.y - 76, 'ĐIỂM AN TOÀN', { fontFamily: 'Arial', fontSize: '11px', color: '#e2e8f0' }).setOrigin(0.5).setDepth(8);
+    if (graphicsSettings.isHigh()) {
+      this.terminalGlow = this.add.image(this.level.terminal.x, this.level.terminal.y - 10, 'glow-pool')
+        .setScale(1.35).setDepth(6).setTint(this.level.accent).setBlendMode(Phaser.BlendModes.ADD);
+      this.checkpointGlow = this.add.image(this.level.checkpoint.x, this.level.checkpoint.y - 20, 'glow-pool')
+        .setScale(0.9).setDepth(6).setTint(COLORS.blue).setBlendMode(Phaser.BlendModes.ADD);
+      this.portalGlow = this.add.image(this.level.portal.x, this.level.portal.y, 'glow-pool')
+        .setScale(1.2).setDepth(6).setTint(0x475569).setBlendMode(Phaser.BlendModes.ADD);
+    }
+
+    this.terminal = this.add.image(this.level.terminal.x, this.level.terminal.y, 'terminal').setDepth(8);
+    this.add.text(this.level.terminal.x, this.level.terminal.y - 106, 'THIẾT BỊ TRI THỨC', {
+      fontFamily: 'Chakra Petch, Arial, sans-serif', fontSize: '12px', fontStyle: 'bold', color: this.level.accentCss,
+      backgroundColor: '#020617dd', padding: { x: 10, y: 4 },
+    }).setOrigin(0.5).setDepth(9);
+    this.tweens.add({ targets: this.terminal, y: this.level.terminal.y - 3, duration: 1400, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+
+    this.checkpoint = this.add.image(this.level.checkpoint.x, this.level.checkpoint.y, 'checkpoint').setDepth(7);
+    this.add.text(this.level.checkpoint.x, this.level.checkpoint.y - 80, 'ĐIỂM AN TOÀN', {
+      fontFamily: 'Chakra Petch, Arial, sans-serif', fontSize: '11px', fontStyle: 'bold', color: '#e2e8f0',
+      backgroundColor: '#020617bb', padding: { x: 7, y: 3 },
+    }).setOrigin(0.5).setDepth(8);
+
     this.portal = this.add.image(this.level.portal.x, this.level.portal.y, 'portal-locked').setDepth(7);
-    this.add.text(this.level.portal.x, this.level.portal.y - 105, this.level.index === 4 ? 'CỔNG TRI THỨC' : 'CỔNG CHUYỂN CẤP', { fontFamily: 'Arial', fontSize: '12px', color: '#cbd5e1', backgroundColor: '#07111fcc', padding: { x: 8, y: 4 } }).setOrigin(0.5).setDepth(9);
+    this.portalRing = this.add.image(this.level.portal.x, this.level.portal.y, 'ring').setDepth(8).setScale(1.8).setAlpha(0).setTint(this.level.accent).setBlendMode(Phaser.BlendModes.ADD);
+    this.add.text(this.level.portal.x, this.level.portal.y - 112, this.level.index === 4 ? 'CỔNG TRI THỨC' : 'CỔNG CHUYỂN CẤP', {
+      fontFamily: 'Chakra Petch, Arial, sans-serif', fontSize: '12px', fontStyle: 'bold', color: '#cbd5e1',
+      backgroundColor: '#020617dd', padding: { x: 10, y: 4 },
+    }).setOrigin(0.5).setDepth(9);
+
     if (this.level.id === 'level-4') {
-      for (let index = 0; index < 4; index += 1) this.reactorCores.push(this.add.image(1050 + index * 170, 305, 'core-off').setScrollFactor(0.55).setDepth(-1));
+      for (let index = 0; index < 4; index += 1) {
+        const cx = 1050 + index * 170;
+        if (index < 3) {
+          this.reactorBeams.push(this.add.rectangle(cx + 85, 305, 92, 4, 0x334155, 0.5).setScrollFactor(0.55).setDepth(-2));
+        }
+        this.reactorCores.push(this.add.image(cx, 305, 'core-off').setScrollFactor(0.55).setDepth(-1));
+      }
+    }
+  }
+
+  private updateWayfinder(): void {
+    if (!this.wayfinder || !this.player) return;
+    let targetX: number | null = null;
+    let label = '';
+
+    if (this.portalUnlocked) {
+      targetX = this.portal.x;
+      label = 'CỔNG CHUYỂN CẤP';
+    } else if (this.missionState === MissionState.INACTIVE || this.missionState === MissionState.CARRYING_ANSWER || this.missionState === MissionState.CORRECT_FEEDBACK || this.missionState === MissionState.MISSION_COMPLETED) {
+      targetX = this.terminal.x;
+      label = 'THIẾT BỊ TRI THỨC';
+    } else if (this.missionState === MissionState.SEARCHING_ANSWER) {
+      let bestDist = Infinity;
+      this.capsules.forEach((capsule) => {
+        if (!capsule.visible) return;
+        const dist = Math.abs(capsule.x - this.player.x);
+        if (dist < bestDist) { bestDist = dist; targetX = capsule.x; }
+      });
+      label = 'VIÊN ĐÁP ÁN';
+    }
+
+    if (targetX === null) { this.wayfinder.setVisible(false); return; }
+    const screenX = targetX - this.cameras.main.scrollX;
+    if (screenX >= 40 && screenX <= GAME_WIDTH - 40) {
+      this.wayfinder.setVisible(false);
+    } else {
+      const goRight = screenX > GAME_WIDTH - 40;
+      this.wayfinder.setText(goRight ? `${label}  ▶` : `◀  ${label}`)
+        .setPosition(goRight ? GAME_WIDTH - 24 : 24, 340)
+        .setOrigin(goRight ? 1 : 0, 0.5)
+        .setVisible(true);
     }
   }
 
@@ -252,6 +458,7 @@ export class GameScene extends Phaser.Scene {
     this.spawnCapsules();
     this.missionState = MissionState.SEARCHING_ANSWER;
     audioManager.play('interact');
+    this.spawnShockwave(this.terminal.x, this.terminal.y - 30, this.level.accent);
     this.showFeedback('info', 'Ba viên đáp án đã được triển khai. Hãy đọc kỹ và mang một viên trở lại.', 3300);
   }
 
@@ -260,16 +467,22 @@ export class GameScene extends Phaser.Scene {
     const randomized = Phaser.Utils.Array.Shuffle([...this.currentQuestion.answers]);
     randomized.forEach((answer, index) => {
       const spawn = this.level.capsuleSpawns[index];
+      if (graphicsSettings.isHigh()) {
+        const aura = this.add.image(spawn.x, spawn.y, 'glow-pool')
+          .setScale(0.45).setDepth(11).setTint(this.level.accent).setBlendMode(Phaser.BlendModes.ADD);
+        this.capsuleAuras.set(answer.id, aura);
+      }
       const capsule = this.physics.add.sprite(spawn.x, spawn.y, 'capsule').setDepth(12).setTint(this.level.accent) as CapsuleSprite;
       capsule.answerData = answer;
       capsule.setGravityY(900).setBounce(0.12).setDragX(650).setCollideWorldBounds(true);
-      (capsule.body as Phaser.Physics.Arcade.Body).setSize(32, 50).setOffset(5, 4);
+      (capsule.body as Phaser.Physics.Arcade.Body).setSize(32, 52).setOffset(8, 6);
       this.capsuleColliders.push(this.physics.add.collider(capsule, this.platforms));
       this.movingPlatforms.forEach((platform) => this.capsuleColliders.push(this.physics.add.collider(capsule, platform.image)));
-      this.tweens.add({ targets: capsule, angle: { from: -2, to: 2 }, duration: 820 + index * 90, yoyo: true, repeat: -1 });
+      this.tweens.add({ targets: capsule, angle: { from: -3, to: 3 }, duration: 820 + index * 90, yoyo: true, repeat: -1 });
       const shortLabel = answer.text.length > 34 ? `${answer.text.slice(0, 33)}…` : answer.text;
-      const label = this.add.text(spawn.x, spawn.y - 48, `${String.fromCharCode(65 + index)} • ${shortLabel}`, {
-        fontFamily: 'Arial', fontSize: '11px', color: '#f8fafc', backgroundColor: '#020617dd', padding: { x: 7, y: 4 },
+      const label = this.add.text(spawn.x, spawn.y - 52, `${String.fromCharCode(65 + index)} • ${shortLabel}`, {
+        fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: '11px', fontStyle: 'bold', color: '#f8fafc',
+        backgroundColor: '#020617ee', padding: { x: 8, y: 4 },
       }).setOrigin(0.5).setDepth(13);
       this.capsules.set(answer.id, capsule);
       this.capsuleLabels.set(answer.id, label);
@@ -281,8 +494,10 @@ export class GameScene extends Phaser.Scene {
     this.capsuleColliders = [];
     this.capsules.forEach((capsule) => capsule.destroy());
     this.capsuleLabels.forEach((label) => label.destroy());
+    this.capsuleAuras.forEach((aura) => aura.destroy());
     this.capsules.clear();
     this.capsuleLabels.clear();
+    this.capsuleAuras.clear();
   }
 
   private getInteractionPrompt(): string | null {
@@ -310,6 +525,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     if (withinRadius(this.player, this.terminal, 130)) {
+      this.player.playInteractPose?.(time);
       if (this.missionState === MissionState.INACTIVE) this.activateQuestion();
       else if (this.missionState === MissionState.CARRYING_ANSWER) this.submitCapsule();
       else if (this.missionState === MissionState.CORRECT_FEEDBACK || this.missionState === MissionState.MISSION_COMPLETED) this.advanceAfterCorrect();
@@ -335,10 +551,13 @@ export class GameScene extends Phaser.Scene {
     this.carriedAnswerId = capsule.answerData.id;
     capsule.disableBody(true, true);
     this.capsuleLabels.get(capsule.answerData.id)?.setVisible(false);
+    this.capsuleAuras.get(capsule.answerData.id)?.setVisible(false);
     this.carriedVisual.setVisible(true);
+    this.carriedGlow?.setVisible(true);
     this.missionState = MissionState.CARRYING_ANSWER;
     audioManager.play('collect');
     this.spawnBurst(this.player.x, this.player.y - 15, this.level.accent);
+    this.spawnShockwave(capsule.x, capsule.y, this.level.accent);
     this.showFeedback('info', `Đang mang: ${capsule.answerData.text}`, 1800);
   }
 
@@ -349,8 +568,10 @@ export class GameScene extends Phaser.Scene {
     capsule.enableBody(true, this.player.x + (this.player.flipX ? -48 : 48), this.player.y - 15, true, true);
     capsule.setVelocity(this.player.flipX ? -90 : 90, -120);
     this.capsuleLabels.get(this.carriedAnswerId)?.setVisible(true);
+    this.capsuleAuras.get(this.carriedAnswerId)?.setVisible(true);
     this.carriedAnswerId = null;
     this.carriedVisual.setVisible(false);
+    this.carriedGlow?.setVisible(false);
     this.missionState = MissionState.SEARCHING_ANSWER;
     audioManager.play('drop');
     this.showFeedback('info', 'Đã đặt viên đáp án xuống.', 1400);
@@ -361,6 +582,7 @@ export class GameScene extends Phaser.Scene {
     this.resetCapsule(this.carriedAnswerId);
     this.carriedAnswerId = null;
     this.carriedVisual.setVisible(false);
+    this.carriedGlow?.setVisible(false);
     this.missionState = MissionState.SEARCHING_ANSWER;
   }
 
@@ -389,6 +611,7 @@ export class GameScene extends Phaser.Scene {
     this.missionState = MissionState.ANSWER_SUBMITTED;
     this.carriedAnswerId = null;
     this.carriedVisual.setVisible(false);
+    this.carriedGlow?.setVisible(false);
     this.inputLockUntil = this.time.now + 850;
     if (correct) {
       this.missionState = this.questionIndex === this.level.questionIds.length - 1 ? MissionState.MISSION_COMPLETED : MissionState.CORRECT_FEEDBACK;
@@ -396,6 +619,7 @@ export class GameScene extends Phaser.Scene {
       audioManager.play('correct');
       this.cameras.main.shake(220, 0.005);
       this.spawnBurst(this.terminal.x, this.terminal.y - 60, COLORS.green);
+      this.spawnShockwave(this.terminal.x, this.terminal.y - 30, COLORS.green);
       if (this.level.id === 'level-4') this.activateNextCore();
       this.feedbackTimer?.remove(false);
       this.feedback = { kind: 'success', message: '+100 • Chính xác!', explanation, example };
@@ -403,8 +627,9 @@ export class GameScene extends Phaser.Scene {
     } else {
       this.missionState = MissionState.INCORRECT_FEEDBACK;
       audioManager.play('incorrect');
-      this.cameras.main.shake(160, 0.006);
+      this.cameras.main.shake(180, 0.0065);
       this.spawnBurst(this.terminal.x, this.terminal.y - 60, COLORS.rose);
+      this.spawnShockwave(this.terminal.x, this.terminal.y - 30, COLORS.rose);
       this.showFeedback('error', '-20 • Chưa chính xác. Hãy xem lại khái niệm và thử một viên khác.', 3200);
       this.time.delayedCall(700, () => {
         this.resetCapsule(answerId);
@@ -421,8 +646,11 @@ export class GameScene extends Phaser.Scene {
       this.questionOpen = false;
       this.portalUnlocked = true;
       this.portal.setTexture('portal-open').setTint(this.level.accent);
-      this.tweens.add({ targets: this.portal, scale: { from: 0.96, to: 1.04 }, duration: 850, yoyo: true, repeat: -1 });
-      this.add.particles(this.portal.x, this.portal.y, 'spark', { speed: { min: 20, max: 70 }, lifespan: 900, scale: { start: 0.6, end: 0 }, frequency: 90, tint: this.level.accent, blendMode: 'ADD' }).setDepth(9);
+      this.portalGlow?.setTint(this.level.accent).setScale(1.8);
+      this.portalRing?.setAlpha(0.75);
+      this.tweens.add({ targets: this.portal, scale: { from: 0.96, to: 1.05 }, duration: 850, yoyo: true, repeat: -1 });
+      this.add.particles(this.portal.x, this.portal.y, 'spark', { speed: { min: 25, max: 85 }, lifespan: 950, scale: { start: 0.65, end: 0 }, frequency: 80, tint: this.level.accent, blendMode: 'ADD' }).setDepth(9);
+      this.spawnShockwave(this.portal.x, this.portal.y, this.level.accent);
       audioManager.play('portal');
       this.showFeedback('success', 'Tất cả nhiệm vụ đã hoàn thành. Cổng chuyển cấp đã mở!', 4000);
     } else {
@@ -456,7 +684,8 @@ export class GameScene extends Phaser.Scene {
     const core = this.reactorCores[this.questionIndex];
     if (!core) return;
     core.setTexture('core-on');
-    this.tweens.add({ targets: core, scale: { from: 0.75, to: 1.15 }, duration: 420, yoyo: true, ease: 'Back.out' });
+    this.reactorBeams[this.questionIndex]?.setFillStyle(COLORS.green, 0.7);
+    this.tweens.add({ targets: core, scale: { from: 0.75, to: 1.2 }, duration: 420, yoyo: true, ease: 'Back.out' });
   }
 
   private updateCheckpoint(): void {
@@ -464,8 +693,10 @@ export class GameScene extends Phaser.Scene {
       this.checkpointReached = true;
       this.respawnPoint.set(this.checkpoint.x, this.checkpoint.y - 80);
       this.checkpoint.setTint(COLORS.green);
+      this.checkpointGlow?.setTint(COLORS.green).setScale(1.3);
       audioManager.play('collect');
       this.spawnBurst(this.checkpoint.x, this.checkpoint.y - 30, COLORS.green);
+      this.spawnShockwave(this.checkpoint.x, this.checkpoint.y - 30, COLORS.green);
       this.showFeedback('success', 'Đã đồng bộ điểm an toàn.', 1900);
     }
   }
@@ -479,9 +710,18 @@ export class GameScene extends Phaser.Scene {
   }
 
   private spawnBurst(x: number, y: number, tint: number): void {
-    const burst = this.add.particles(x, y, 'spark', { speed: { min: 70, max: 180 }, angle: { min: 0, max: 360 }, lifespan: 550, quantity: 18, scale: { start: 0.9, end: 0 }, tint, emitting: false }).setDepth(40);
-    burst.explode(18);
+    if (!graphicsSettings.isHigh()) return;
+    const burst = this.add.particles(x, y, 'spark', {
+      speed: { min: 70, max: 190 }, angle: { min: 0, max: 360 }, lifespan: 560, quantity: 20, scale: { start: 0.95, end: 0 }, tint, emitting: false,
+    }).setDepth(40).setBlendMode(Phaser.BlendModes.ADD);
+    burst.explode(20);
     this.time.delayedCall(650, () => burst.destroy());
+  }
+
+  private spawnShockwave(x: number, y: number, tint: number): void {
+    if (!graphicsSettings.isHigh() || !this.textures?.exists('ring')) return;
+    const ring = this.add.image(x, y, 'ring').setDepth(39).setScale(0.35).setTint(tint).setAlpha(0.9).setBlendMode(Phaser.BlendModes.ADD);
+    this.tweens.add({ targets: ring, scale: 2.4, alpha: 0, duration: 480, ease: 'Cubic.out', onComplete: () => ring.destroy() });
   }
 
   private showFeedback(kind: FeedbackState['kind'], message: string, duration: number): void {
@@ -531,7 +771,7 @@ export class GameScene extends Phaser.Scene {
 
   private leaveLevel(next: LevelId | null, verified?: GameResult): void {
     this.leavingLevel = true;
-    this.player.setVelocity(0, 0).setAcceleration(0, 0);
+    this.player.playVictoryPose?.();
     audioManager.play('portal');
     this.cameras.main.fadeOut(480, 103, 232, 249);
     this.time.delayedCall(500, () => {
@@ -556,9 +796,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   private cleanup(): void {
-    // Phaser clears the scene's bodies and display objects on shutdown.
     this.capsules.clear();
     this.capsuleLabels.clear();
+    this.capsuleAuras.clear();
     this.capsuleColliders = [];
     this.unsubscribePause?.();
     this.unsubscribeResume?.();

@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
+import { COLORS } from '../config/constants';
 import { audioManager } from '../../services/AudioManager';
 import { eventBridge } from '../core/EventBridge';
-import { addButton, addSceneBackdrop } from './SceneUi';
+import { addButton, addPanel, addSceneBackdrop } from './SceneUi';
 import type { JourneyOptions } from '../../services/gameSessionService';
 
 export class TutorialScene extends Phaser.Scene {
@@ -10,27 +11,37 @@ export class TutorialScene extends Phaser.Scene {
   create({ nickname, mode = 'practice' }: Partial<JourneyOptions> = {}): void {
     eventBridge.emit('hud:hide', undefined);
     addSceneBackdrop(this);
-    this.add.text(640, 80, 'HUẤN LUYỆN ĐẶC VỤ', { fontFamily: 'Arial', fontSize: '34px', fontStyle: 'bold', color: '#e0f2fe', letterSpacing: 4 }).setOrigin(0.5);
-    this.add.text(640, 122, 'Làm chủ bộ giáp trước khi vào trạm', { fontFamily: 'Arial', fontSize: '16px', color: '#94a3b8' }).setOrigin(0.5);
+    this.add.text(640, 72, 'HUẤN LUYỆN ĐẶC VỤ', {
+      fontFamily: 'Chakra Petch, Arial, sans-serif', fontSize: '34px', fontStyle: 'bold', color: '#e0f2fe', letterSpacing: 4,
+    }).setOrigin(0.5);
+    this.add.text(640, 114, 'Làm chủ bộ giáp trước khi bước vào mạng lưới thành phố', {
+      fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: '15px', color: '#94a3b8',
+    }).setOrigin(0.5);
+
     const cards = [
-      ['A / D  •  ← / →', 'Di chuyển'],
-      ['W  •  SPACE', 'Nhảy • giữ để nhảy cao hơn'],
-      ['SHIFT', 'Lướt nhanh • cần thời gian hồi'],
-      ['E', 'Tương tác • nhặt • nộp đáp án'],
+      ['A / D  •  ← / →', 'Di chuyển trái / phải'],
+      ['W  •  SPACE', 'Nhảy • giữ lâu để lên cao hơn'],
+      ['SHIFT', 'Lướt nhanh vượt khoảng trống'],
+      ['E', 'Kích hoạt • nhặt • nộp viên đáp án'],
       ['Q', 'Đặt viên năng lượng xuống'],
       ['H  •  ESC', 'Dùng gợi ý • tạm dừng nhiệm vụ'],
     ];
     cards.forEach(([key, detail], index) => {
       const col = index % 2;
       const row = Math.floor(index / 2);
-      const x = 420 + col * 440;
-      const y = 205 + row * 102;
-      this.add.rectangle(x, y, 390, 78, 0x07111f, 0.9).setStrokeStyle(1, index < 4 ? 0x0e7490 : 0x4c1d95, 0.9);
-      this.add.text(x - 170, y - 18, key, { fontFamily: 'Arial', fontSize: '16px', fontStyle: 'bold', color: '#67e8f9' });
-      this.add.text(x - 170, y + 9, detail, { fontFamily: 'Arial', fontSize: '14px', color: '#cbd5e1' });
+      const x = 415 + col * 450;
+      const y = 198 + row * 98;
+      addPanel(this, x, y, 408, 78, index < 4 ? COLORS.cyan : COLORS.violet, 0.9);
+      this.add.text(x - 180, y - 16, key, { fontFamily: 'Chakra Petch, Arial, sans-serif', fontSize: '16px', fontStyle: 'bold', color: '#67e8f9' });
+      this.add.text(x - 180, y + 10, detail, { fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: '14px', color: '#cbd5e1' });
     });
-    this.add.text(640, 520, 'MỤC TIÊU: Kích hoạt thiết bị đầu cuối, tìm đáp án và mang nó trở lại.', { fontFamily: 'Arial', fontSize: '15px', color: '#c4b5fd' }).setOrigin(0.5);
-    addButton(this, 640, 600, nickname ? 'VÀO THÀNH PHỐ' : 'VỀ TRANG CHÍNH', () => {
+
+    addPanel(this, 640, 506, 858, 66, COLORS.green, 0.85);
+    this.add.text(640, 506, 'QUY TRÌNH:  [1] Kích hoạt Đầu cuối  →  [2] Tìm & Nhặt Viên Đáp án  →  [3] Mang về Nộp  →  [4] Mở Cổng', {
+      fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: '14px', fontStyle: 'bold', color: '#a7f3d0',
+    }).setOrigin(0.5);
+
+    addButton(this, 640, 608, nickname ? 'VÀO THÀNH PHỐ' : 'VỀ TRANG CHÍNH', () => {
       this.registry.set('tutorialSeen', true);
       if (!nickname) {
         this.scene.start('MainMenuScene');

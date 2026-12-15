@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
+import { COLORS } from '../config/constants';
 import { eventBridge } from '../core/EventBridge';
 import { audioManager } from '../../services/AudioManager';
-import { addButton, addSceneBackdrop } from './SceneUi';
+import { addButton, addPanel, addSceneBackdrop } from './SceneUi';
 import type { JourneyOptions } from '../../services/gameSessionService';
 
 export class MainMenuScene extends Phaser.Scene {
@@ -12,14 +13,32 @@ export class MainMenuScene extends Phaser.Scene {
   create(): void {
     eventBridge.emit('hud:hide', undefined);
     addSceneBackdrop(this);
-    this.add.text(640, 128, 'FAMILY QUEST', { fontFamily: 'Arial', fontSize: '64px', fontStyle: 'bold', color: '#ecfeff', stroke: '#0891b2', strokeThickness: 2, letterSpacing: 8 }).setOrigin(0.5);
-    this.add.text(640, 195, 'MLN131  /  HÀNH TRÌNH QUA BỐN THÀNH PHỐ', { fontFamily: 'Arial', fontSize: '18px', color: '#a5f3fc', letterSpacing: 4 }).setOrigin(0.5);
-    this.add.text(640, 246, 'Khám phá • Vận chuyển • Giải mã', { fontFamily: 'Arial', fontSize: '17px', color: '#94a3b8' }).setOrigin(0.5);
-    addButton(this, 640, 340, 'BẮT ĐẦU NHIỆM VỤ', () => this.startMission(), true);
-    addButton(this, 640, 414, 'HƯỚNG DẪN ĐIỀU KHIỂN', () => this.scene.start('TutorialScene'));
-    addButton(this, 640, 488, 'CÀI ĐẶT ÂM THANH', () => eventBridge.emit('ui:settings', undefined));
-    addButton(this, 640, 562, 'TOÀN MÀN HÌNH', () => eventBridge.emit('ui:fullscreen', undefined));
-    addButton(this, 640, 636, 'BẢNG XẾP HẠNG', () => eventBridge.emit('ui:leaderboard', undefined));
+
+    // Subtle hero emblem + animated explorer preview
+    addPanel(this, 640, 165, 760, 188, COLORS.cyan, 0.72);
+    this.add.text(640, 118, 'FAMILY QUEST', {
+      fontFamily: 'Chakra Petch, Arial, sans-serif', fontSize: '60px', fontStyle: 'bold', color: '#ecfeff',
+      stroke: '#0891b2', strokeThickness: 3, letterSpacing: 7,
+    }).setOrigin(0.5);
+    this.add.text(640, 178, 'MLN131  •  HÀNH TRÌNH QUA BỐN THÀNH PHỐ', {
+      fontFamily: 'Chakra Petch, Arial, sans-serif', fontSize: '17px', fontStyle: 'bold', color: '#67e8f9', letterSpacing: 4,
+    }).setOrigin(0.5);
+    this.add.text(640, 224, 'Khám phá  •  Vận chuyển  •  Giải mã tri thức Chương 7', {
+      fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: '15px', color: '#cbd5e1',
+    }).setOrigin(0.5);
+
+    if (this.textures.exists('explorer')) {
+      const preview = this.add.sprite(245, 480, 'explorer', 0).setScale(2.1).setAlpha(0.95);
+      if (this.anims.exists('explorer-idle')) preview.play('explorer-idle');
+      this.tweens.add({ targets: preview, y: 472, duration: 1500, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    }
+
+    addButton(this, 640, 336, 'BẮT ĐẦU NHIỆM VỤ', () => this.startMission(), true);
+    addButton(this, 640, 410, 'HƯỚNG DẪN ĐIỀU KHIỂN', () => this.scene.start('TutorialScene'));
+    addButton(this, 640, 484, 'CÀI ĐẶT ÂM THANH & ĐỒ HỌA', () => eventBridge.emit('ui:settings', undefined));
+    addButton(this, 640, 558, 'TOÀN MÀN HÌNH', () => eventBridge.emit('ui:fullscreen', undefined));
+    addButton(this, 640, 632, 'BẢNG XẾP HẠNG', () => eventBridge.emit('ui:leaderboard', undefined));
+
     this.unsubscribeNickname = eventBridge.on('game:nickname', (options) => this.beginWithNickname(options));
     this.unsubscribeOverlay = eventBridge.on('ui:overlay', ({ open }) => { this.input.enabled = !open; });
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.unsubscribeNickname?.(); this.unsubscribeOverlay?.(); });
@@ -38,6 +57,10 @@ export class MainMenuScene extends Phaser.Scene {
 
   private beginWithNickname(options: JourneyOptions): void {
     localStorage.setItem('family-quest-nickname', options.nickname);
+    if (!this.registry.get('introSeen')) {
+      this.scene.start('IntroCinematicScene', options);
+      return;
+    }
     this.scene.start(this.registry.get('tutorialSeen') ? 'JourneyStartScene' : 'TutorialScene', options);
   }
 }

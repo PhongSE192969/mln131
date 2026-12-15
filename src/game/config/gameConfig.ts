@@ -4,6 +4,7 @@ import { BootScene } from '../scenes/BootScene';
 import { PreloadScene } from '../scenes/PreloadScene';
 import { MainMenuScene } from '../scenes/MainMenuScene';
 import { TutorialScene } from '../scenes/TutorialScene';
+import { IntroCinematicScene } from '../scenes/IntroCinematicScene';
 import { GameScene } from '../scenes/GameScene';
 import { PauseScene } from '../scenes/PauseScene';
 import { ResultScene } from '../scenes/ResultScene';
@@ -23,6 +24,6 @@ export const gameConfig: Phaser.Types.Core.GameConfig = {
     default: 'arcade',
     arcade: { gravity: { x: 0, y: 0 }, debug: false, fps: 60, fixedStep: true },
   },
-  scene: [BootScene, PreloadScene, MainMenuScene, TutorialScene, JourneyStartScene, GameScene, PauseScene, LevelSummaryScene, ResultScene, KnowledgeReviewScene],
+  scene: [BootScene, PreloadScene, MainMenuScene, IntroCinematicScene, TutorialScene, JourneyStartScene, GameScene, PauseScene, LevelSummaryScene, ResultScene, KnowledgeReviewScene],
   banner: false,
 };

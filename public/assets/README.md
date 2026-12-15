@@ -10,6 +10,11 @@ The same built-in image generator produced three original Phase 2 environments. 
 | `backgrounds/khu-pho-ket-noi.png` | Futuristic Vietnamese apartment district with connecting bridges and purple city lighting |
 | `backgrounds/thanh-pho-tuong-lai.png` | Green-and-gold future city with parks and a central energy reactor |
 
-The character, platform, capsule, terminal, checkpoint, portal, particle, and UI graphics are original vector-like textures drawn at runtime by Phaser in `src/game/utils/createTextures.ts`.
+## Phase 4.1 Runtime-Generated Assets
 
-Sound effects and level-specific music are synthesized at runtime with the Web Audio API.
+All character sprite sheets, per-level platform tilesets, midground architectural silhouettes, environmental props, interactive objects, and particle/VFX textures are original assets generated at runtime on HTML5 Canvas2D with no external third-party dependencies:
+
+- `src/game/utils/characterSprites.ts`: 23-frame `explorer` sprite sheet (idle, 6-frame run, jump, fall, land, dash, carry idle/run, interact, victory) and Phaser animation definitions.
+- `src/game/utils/createTextures.ts`: Level-specific platform tilesets (`platform-level-1` to `platform-level-4`), parallax midground silhouettes (`midground-level-1` to `midground-level-4`), `terminal`, `capsule`, `checkpoint`, `portal-locked`, `portal-open`, `energy-barrier`, `core-off`, `core-on`, `prop-lantern`, `prop-holo-dna`, and particle/VFX textures (`spark`, `dust`, `ring`, `glow-pool`).
+
+Sound effects and level-specific ambient music are synthesized at runtime with the Web Audio API in `src/services/AudioManager.ts`.

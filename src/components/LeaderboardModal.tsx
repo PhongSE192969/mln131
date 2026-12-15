@@ -84,8 +84,8 @@ export function LeaderboardModal() {
   return <div className="absolute inset-0 z-[70] grid place-items-center bg-slate-950/80 p-4 backdrop-blur-md" role="dialog" aria-modal="true" aria-labelledby="leaderboard-title">
     <section className="settings-card max-h-[94dvh] w-full max-w-4xl overflow-auto p-5 text-slate-100 sm:p-8">
       <header className="flex items-start justify-between gap-3">
-        <div><h2 id="leaderboard-title" className="text-2xl font-bold tracking-wide text-cyan-100">Bảng xếp hạng online</h2><p className="mt-1 text-sm text-slate-400">Kết quả tốt nhất của mỗi người chơi trong bộ câu hỏi hiện hành.</p></div>
-        <button autoFocus className="rounded border border-slate-600 px-3 py-2 text-sm hover:border-cyan-400" onClick={() => setOpen(false)}>Đóng</button>
+        <div><h2 id="leaderboard-title" className="font-display text-2xl font-bold tracking-wide text-cyan-100">Bảng xếp hạng online</h2><p className="mt-1 text-sm text-slate-400">Kết quả tốt nhất của mỗi người chơi trong bộ câu hỏi hiện hành.</p></div>
+        <button autoFocus className="font-display rounded border border-slate-600 px-3 py-2 text-sm hover:border-cyan-400" onClick={() => setOpen(false)}>Đóng</button>
       </header>
       <nav className="my-4 flex gap-2" aria-label="Chế độ xem bảng xếp hạng">
         <button aria-pressed={view === 'global'} className="rounded border border-cyan-700 px-3 py-2 text-sm aria-pressed:bg-cyan-900/60" onClick={() => switchView('global')}>Toàn cầu</button>
