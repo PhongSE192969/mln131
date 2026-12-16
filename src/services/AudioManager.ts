@@ -16,13 +16,36 @@ type SoundName =
 class AudioManager {
   private context: AudioContext | null = null;
   private musicTimer: number | null = null;
+  private master?: GainNode;
+  private musicBus?: GainNode;
   private volume = 0.55;
   private muted = false;
 
+  constructor() {
+    try {
+      const prefs = JSON.parse(localStorage.getItem('family-quest-audio') ?? '{}');
+      if (Number.isFinite(prefs.volume)) this.volume = Math.min(1, Math.max(0, prefs.volume));
+      this.muted = prefs.muted === true;
+    } catch { /* Storage can be unavailable. */ }
+  }
+
+  private applyVolume(): void {
+    if (!this.master || !this.context) return;
+    this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.context.currentTime, 0.008);
+  }
+
   unlock(): void {
     if (typeof window === 'undefined') return;
-    if (!this.context) this.context = new AudioContext();
-    if (this.context.state === 'suspended') void this.context.resume();
+    if (!window.AudioContext) return;
+    if (!this.context) {
+      try {
+        this.context = new AudioContext();
+        this.master = this.context.createGain();
+        this.master.gain.value = this.muted ? 0 : this.volume;
+        this.master.connect(this.context.destination);
+      } catch { return; }
+    }
+    if (this.context.state === 'suspended') void this.context.resume().catch(() => undefined);
   }
 
   setVolume(value: number): void {
@@ -85,6 +108,9 @@ class AudioManager {
     this.unlock();
     if (customNotes) this.stopMusic();
     if (this.musicTimer !== null) return;
+    if (!this.context || !this.master) return;
+    this.musicBus = this.context.createGain();
+    this.musicBus.connect(this.master);
     let index = 0;
     const notes = customNotes ?? [110, 138.59, 164.81, 138.59, 123.47, 164.81, 185, 146.83];
     const pulse = () => {
@@ -105,10 +131,13 @@ class AudioManager {
   stopMusic(): void {
     if (this.musicTimer !== null) window.clearInterval(this.musicTimer);
     this.musicTimer = null;
+    this.musicBus?.disconnect();
+    this.musicBus = undefined;
   }
 
   private tone(start: number, end: number, duration: number, type: OscillatorType, level: number, filterHz?: number): void {
-    if (!this.context) return;
+    const output = filterHz ? this.musicBus : this.master;
+    if (!this.context || !output || this.muted || document.hidden) return;
     const now = this.context.currentTime;
     const oscillator = this.context.createOscillator();
     const gain = this.context.createGain();
@@ -117,22 +146,24 @@ class AudioManager {
     oscillator.frequency.exponentialRampToValueAtTime(Math.max(20, end), now + duration);
 
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, level * this.volume), now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, level), now + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     if (filterHz) {
       const filter = this.context.createBiquadFilter();
       filter.type = 'lowpass';
       filter.frequency.setValueAtTime(filterHz, now);
-      oscillator.connect(filter).connect(gain).connect(this.context.destination);
+      oscillator.connect(filter).connect(gain).connect(output);
     } else {
-      oscillator.connect(gain).connect(this.context.destination);
+      oscillator.connect(gain).connect(output);
     }
     oscillator.start(now);
     oscillator.stop(now + duration + 0.03);
   }
 
   private publish(): void {
+    this.applyVolume();
+    try { localStorage.setItem('family-quest-audio', JSON.stringify(this.getState())); } catch { /* Session only. */ }
     eventBridge.emit('audio:changed', this.getState());
   }
 }

@@ -1,5 +1,7 @@
 # Asset provenance
 
+The PNG originals listed below are preserved under `artwork/` in the project root. Phase 4.2 serves full-size WebP derivatives under `public/assets/backgrounds/` (libwebp quality 94, compression level 6). Both UI typefaces are bundled locally via Fontsource. See `public/licenses/` for SIL OFL 1.1 and library notices.
+
 `backgrounds/neon-research-station.png` is an original raster environment generated specifically for Family Quest – MLN131 with OpenAI's built-in image-generation tool on 2026-12-15. It contains no third-party characters, logos, or text.
 
 The same built-in image generator produced three original Phase 2 environments. Each image was requested as a wide side-scroller background without characters, text or logos.

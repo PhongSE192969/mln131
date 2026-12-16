@@ -3,7 +3,7 @@ import type { GameResult } from '../types/game';
 export const SCORE_RULES = { correct: 100, incorrect: -20, hint: -10, minimum: 0, maximumBase: 1400 } as const;
 
 export function applyScore(current: number, event: 'correct' | 'incorrect' | 'hint'): number {
-  return Math.max(SCORE_RULES.minimum, current + SCORE_RULES[event]);
+  return Math.min(SCORE_RULES.maximumBase, Math.max(SCORE_RULES.minimum, current + SCORE_RULES[event]));
 }
 
 export function performanceRating(score: number): string {
@@ -15,5 +15,5 @@ export function performanceRating(score: number): string {
 }
 
 export function sortLeaderboard(results: GameResult[]): GameResult[] {
-  return [...results].sort((a, b) => b.score - a.score || a.completionSeconds - b.completionSeconds);
+  return [...results].sort((a, b) => b.score - a.score || a.completionSeconds - b.completionSeconds || a.completedAt.localeCompare(b.completedAt));
 }

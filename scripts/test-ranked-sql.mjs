@@ -106,6 +106,10 @@ try {
   assert.equal((await rpc(owner, 'get_personal_history()', [])).length, 1);
   await assert.rejects(asPlayer(rival, 'update public.game_results set final_score = 0 where session_id = $1', [playerA.sessionId]), /permission denied/);
   await assert.rejects(rpc(rival, 'abandon_game_session($1)', [playerA.sessionId]), /session_not_found/);
+  // Use only the temporary database to test the final tie-break.
+  await db.query("update public.game_results set completion_time_ms=180000, completed_at=case when player_id=$1 then '2026-01-01 12:00+00'::timestamptz else '2026-01-01 12:01+00'::timestamptz end where final_score=1400", [owner]);
+  assert.deepEqual((await leaderboard(null)).map(row => row.nickname), ['Bảo An', 'Thảo Ly', 'Minh Hà']);
+  assert.equal((await rpc(null, 'get_leaderboard(1, 1)', []))[0].nickname, 'Thảo Ly');
   const incomplete = await start(owner, 'Bảo An');
   await rpc(owner, 'abandon_game_session($1)', [incomplete.sessionId]);
   assert.equal((await leaderboard(null)).length, 3);

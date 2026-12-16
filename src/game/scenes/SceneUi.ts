@@ -17,19 +17,25 @@ export function addButton(scene: Phaser.Scene, x: number, y: number, label: stri
     letterSpacing: 1.5,
   }).setOrigin(0.5);
 
+  if (text.width > 286) text.setScale(286 / text.width);
   const button = scene.add.container(x, y, [glow, body, leftAccent, text]).setSize(336, 58).setInteractive({ useHandCursor: true });
+  const scale = (factor: number) => {
+    scene.tweens.killTweensOf(button);
+    scene.tweens.add({ targets: button, scale: factor * (button.getData('baseScale') ?? 1), duration: 110, ease: 'Quad.out' });
+  };
   button.on('pointerover', () => {
-    scene.tweens.add({ targets: button, scale: 1.035, duration: 110, ease: 'Quad.out' });
+    button.setData('baseScale', button.getData('baseScale') ?? button.scaleX);
+    scale(1.035);
     body.setFillStyle(primary ? 0x155e75 : 0x172542);
     body.setStrokeStyle(2, primary ? 0x67e8f9 : COLORS.cyan, 1);
   });
   button.on('pointerout', () => {
-    scene.tweens.add({ targets: button, scale: 1, duration: 110, ease: 'Quad.out' });
+    scale(1);
     body.setFillStyle(primary ? 0x083344 : 0x0b1324);
     body.setStrokeStyle(2, accent, 0.95);
   });
-  button.on('pointerdown', () => button.setScale(0.98));
-  button.on('pointerup', () => { button.setScale(1.035); action(); });
+  button.on('pointerdown', () => scale(0.98));
+  button.on('pointerup', () => { scale(1.035); action(); });
   return button;
 }
 

@@ -20,6 +20,7 @@ export class ResultScene extends Phaser.Scene {
     if (!result) { this.scene.start('MainMenuScene'); return; }
     audioManager.play('victory');
     const ranked = result.mode === 'ranked';
+    if (ranked) rankedJourney.clearPointer();
     const offOverlay = eventBridge.on('ui:overlay', ({ open }) => { this.input.enabled = !open; });
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, offOverlay);
     addSceneBackdrop(this, 'level-4-bg');
@@ -84,10 +85,10 @@ export class ResultScene extends Phaser.Scene {
         const entry = leaderboard[idx];
         if (!entry) return;
         const baseY = 345;
-        const bar = this.add.rectangle(x, baseY, 118, 2, color, 0.28).setOrigin(0.5, 1).setStrokeStyle(1.5, color, 0.85);
-        this.tweens.add({ targets: bar, height: h, duration: 520 + idx * 120, ease: 'Back.out' });
+        const bar = this.add.rectangle(x, baseY, 118, h, color, 0.28).setOrigin(0.5, 1).setScale(1, 0.03).setStrokeStyle(1.5, color, 0.85);
+        this.tweens.add({ targets: bar, scaleY: 1, duration: 520 + idx * 120, ease: 'Back.out' });
         this.add.text(x, baseY - h - 38, medal, { fontFamily: 'Chakra Petch, Arial, sans-serif', fontSize: '16px', fontStyle: 'bold', color: '#fef08a' }).setOrigin(0.5);
-        this.add.text(x, baseY - h - 18, entry.nickname.slice(0, 12), { fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: '12px', fontStyle: 'bold', color: '#f8fafc' }).setOrigin(0.5);
+        this.add.text(x, baseY - h - 18, entry.nickname.length > 11 ? entry.nickname.slice(0, 10) + '…' : entry.nickname, { fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: '12px', fontStyle: 'bold', color: '#f8fafc' }).setOrigin(0.5);
         this.add.text(x, baseY - 22, `${entry.score}`, { fontFamily: 'Chakra Petch, Arial, sans-serif', fontSize: '14px', fontStyle: 'bold', color: '#e2e8f0' }).setOrigin(0.5);
       });
       leaderboard.slice(3, 5).forEach((entry, i) => {
@@ -109,7 +110,6 @@ export class ResultScene extends Phaser.Scene {
 
     const actions = [
       ['CHƠI LẠI', () => {
-        if (ranked) rankedJourney.clearPointer();
         this.registry.set('openNewJourney', true);
         this.scene.start('MainMenuScene');
       }],

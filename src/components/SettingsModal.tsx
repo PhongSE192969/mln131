@@ -19,9 +19,11 @@ export function SettingsModal() {
 
   useEffect(() => {
     if (!open) return;
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', close);
     lockGameInput();
     eventBridge.emit('ui:overlay', { open: true });
-    return () => { unlockGameInput(); eventBridge.emit('ui:overlay', { open: false }); };
+    return () => { window.removeEventListener('keydown', close); unlockGameInput(); eventBridge.emit('ui:overlay', { open: false }); };
   }, [open]);
 
   if (!open) return null;
@@ -36,7 +38,7 @@ export function SettingsModal() {
       onPointerUp={isolatePointer}
       onClick={isolatePointer}
     >
-      <div className="settings-card w-full max-w-md p-7 text-white">
+      <div className="settings-card max-h-[94dvh] overflow-auto w-full max-w-md p-7 text-white">
         <div className="font-display mb-1 text-[10px] font-bold uppercase tracking-[0.28em] text-cyan-300">Hệ thống tín hiệu & hình ảnh</div>
         <h2 id="audio-title" className="font-display text-2xl font-bold">Cài đặt hệ thống</h2>
         <p className="mt-2 text-sm text-slate-400">Âm thanh bắt đầu sau tương tác đầu tiên để tuân thủ quy định của trình duyệt.</p>
@@ -63,20 +65,18 @@ export function SettingsModal() {
 
         <div className="mt-5 border-t border-slate-700/70 pt-4">
           <div className="font-display text-xs font-bold uppercase tracking-wider text-slate-300">Chất lượng hiệu ứng</div>
-          <div className="mt-2.5 grid grid-cols-2 gap-2">
-            <button
-              className={`font-display rounded-md border px-3 py-2 text-xs font-bold transition ${quality === 'high' ? 'border-cyan-400 bg-cyan-950/80 text-cyan-100' : 'border-slate-700 bg-slate-900/60 text-slate-400 hover:border-slate-500'}`}
-              onClick={() => graphicsSettings.setQuality('high')}
-            >
-              ĐẦY ĐỦ (VFX)
-            </button>
-            <button
-              className={`font-display rounded-md border px-3 py-2 text-xs font-bold transition ${quality === 'low' ? 'border-emerald-400 bg-emerald-950/80 text-emerald-100' : 'border-slate-700 bg-slate-900/60 text-slate-400 hover:border-slate-500'}`}
-              onClick={() => graphicsSettings.setQuality('low')}
-            >
-              TIẾT KIỆM (60 FPS)
-            </button>
+          <div className="mt-2.5 grid grid-cols-3 gap-2">
+            {(['high', 'medium', 'low'] as const).map((preset, i) => (
+              <button key={preset} aria-pressed={quality === preset}
+                className="font-display rounded-md border border-slate-700 bg-slate-900/60 px-1 py-2 text-xs font-bold text-slate-300 hover:border-cyan-300 aria-pressed:border-cyan-400 aria-pressed:bg-cyan-950 aria-pressed:text-cyan-100"
+                onClick={() => graphicsSettings.setQuality(preset)}>
+                {['Cao', 'Trung bình', 'Thấp'][i]}
+              </button>
+            ))}
           </div>
+          <p className="mt-2 text-xs leading-relaxed text-slate-300">
+            {quality === 'high' ? 'Đầy đủ ánh sáng, hạt và vệt lướt.' : quality === 'medium' ? 'Giữ quầng sáng, giảm hạt và tắt vệt lướt.' : 'Giảm ánh sáng và tắt các hiệu ứng hạt.'}
+          </p>
         </div>
 
         <button

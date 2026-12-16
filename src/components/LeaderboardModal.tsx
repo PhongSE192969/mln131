@@ -19,6 +19,7 @@ export function LeaderboardModal() {
   const [rows, setRows] = useState<LeaderboardEntry[]>([]);
   const [history, setHistory] = useState<VerifiedResult[]>([]);
   const [best, setBest] = useState<PersonalBest | null>(null);
+  const [hasNext, setHasNext] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [signedIn, setSignedIn] = useState(false);
@@ -27,6 +28,8 @@ export function LeaderboardModal() {
     setView('global');
     setPage(0);
     setRows([]);
+    setHistory([]);
+    setError('');
     setBest(null);
     setOpen(true);
   }), []);
@@ -55,11 +58,11 @@ export function LeaderboardModal() {
         const signedIn = await hasPlayerSession();
         const offset = page * PAGE_SIZE;
         if (view === 'global') {
-          const [leaders, personal] = await Promise.all([getLeaderboard(PAGE_SIZE, offset), signedIn ? getPersonalBest() : null]);
-          if (active) { setRows(leaders); setBest(personal); }
+          const [leaders, personal] = await Promise.all([getLeaderboard(PAGE_SIZE + 1, offset), signedIn ? getPersonalBest() : null]);
+          if (active) { setHasNext(leaders.length > PAGE_SIZE); setRows(leaders.slice(0, PAGE_SIZE)); setBest(personal); }
         } else {
           const games = signedIn ? await getPersonalHistory(offset) : [];
-          if (active) setHistory(games);
+          if (active) { setHasNext(games.length > PAGE_SIZE); setHistory(games.slice(0, PAGE_SIZE)); }
         }
         if (active) { setError(''); setSignedIn(signedIn); }
       } catch (failure) {
@@ -70,11 +73,14 @@ export function LeaderboardModal() {
       }
     };
     setLoading(true);
+    setHasNext(false);
+    if (view === 'global') setRows([]); else setHistory([]);
     void load();
     const poll = () => { if (!document.hidden) void load(); };
     const timer = view === 'global' ? window.setInterval(poll, 20000) : undefined;
+    document.addEventListener('visibilitychange', poll);
     window.addEventListener('online', poll);
-    return () => { active = false; window.clearInterval(timer); window.removeEventListener('online', poll); };
+    return () => { active = false; window.clearInterval(timer); window.removeEventListener('online', poll); document.removeEventListener('visibilitychange', poll); };
   }, [open, page, view, requested]);
 
   if (!open) return null;
@@ -91,6 +97,17 @@ export function LeaderboardModal() {
         <button aria-pressed={view === 'global'} className="rounded border border-cyan-700 px-3 py-2 text-sm aria-pressed:bg-cyan-900/60" onClick={() => switchView('global')}>Toàn cầu</button>
         <button aria-pressed={view === 'history'} className="rounded border border-cyan-700 px-3 py-2 text-sm aria-pressed:bg-cyan-900/60" onClick={() => switchView('history')}>Lịch sử của bạn</button>
       </nav>
+      {!loading && view === 'global' && page === 0 && rows.length > 0 && (
+        <ol aria-label="Bục vinh danh" className="mb-4 flex items-end justify-center gap-2 text-center">
+          {[1, 0, 2].map(index => {
+            const entry = rows[index];
+            return entry && <li key={entry.rank} className={`w-[30%] rounded-t-lg border-t-2 bg-slate-800/75 px-2 pb-2 ${['border-amber-300 pt-5','border-slate-200 pt-3','border-orange-400 pt-1'][index]} ${medalColors[index]}`}>
+              <strong className="font-display block truncate">#{entry.rank} · {entry.nickname}</strong>
+              <span className="font-mono text-sm">{entry.score} đ</span>
+            </li>;
+          })}
+        </ol>
+      )}
       {view === 'global' && best && <p className="mb-4 rounded border border-cyan-600/40 bg-cyan-950/50 px-4 py-3 text-sm text-cyan-200">Kỷ lục của bạn · Hạng #{best.rank} · {best.score} điểm · {formatMilliseconds(best.completionTimeMs)}</p>}
       {!onlineAvailable ? <p className="py-7 text-slate-300">Bảng xếp hạng sẽ mở sau khi thêm cấu hình Supabase.</p> : <>
         {error && <div role="status" className="mb-3 flex flex-wrap items-center gap-3 text-sm text-amber-200">{error}<button className="rounded border border-amber-600 px-2 py-1" onClick={() => setRequested((id) => id + 1)}>Thử lại</button></div>}
@@ -109,7 +126,7 @@ export function LeaderboardModal() {
         <footer className="mt-4 flex items-center justify-between gap-2 border-t border-slate-700 pt-3 text-sm">
           <button className="rounded border border-slate-600 px-3 py-1 disabled:opacity-40" disabled={page === 0 || loading} onClick={() => setPage((value) => value - 1)}>Trang trước</button>
           <span className="text-slate-400">Trang {page + 1}</span>
-          <button className="rounded border border-slate-600 px-3 py-1 disabled:opacity-40" disabled={count < PAGE_SIZE || loading} onClick={() => setPage((value) => value + 1)}>Trang sau</button>
+          <button className="rounded border border-slate-600 px-3 py-1 disabled:opacity-40" disabled={!hasNext || loading} onClick={() => setPage((value) => value + 1)}>Trang sau</button>
         </footer>
       </>}
     </section>

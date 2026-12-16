@@ -25,5 +25,6 @@ export const gameConfig: Phaser.Types.Core.GameConfig = {
     arcade: { gravity: { x: 0, y: 0 }, debug: false, fps: 60, fixedStep: true },
   },
   scene: [BootScene, PreloadScene, MainMenuScene, IntroCinematicScene, TutorialScene, JourneyStartScene, GameScene, PauseScene, LevelSummaryScene, ResultScene, KnowledgeReviewScene],
+  audio: { noAudio: true }, // AudioManager owns the sole Web Audio context.
   banner: false,
 };

@@ -11,6 +11,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private lastDashAt = -PLAYER.dashCooldownMs;
   private facing = 1;
   private previousJumpDown = false;
+  private jumpQueued = false;
+  private dashQueued = false;
+  private airDashUsed = false;
+  private readonly dust = new Map<'step' | 'land', Phaser.GameObjects.Particles.ParticleEmitter>();
   private wasGrounded = false;
   private landAnimUntil = 0;
   private interactAnimUntil = 0;
@@ -24,7 +28,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     scene.add.existing(this);
     scene.physics.add.existing(this);
     this.setCollideWorldBounds(true).setDepth(20);
-    this.setSize(30, 62).setOffset(25, 26);
+    this.setSize(32, 74).setOffset(24, 14);
     this.setMaxVelocity(PLAYER.dashSpeed, 900);
     this.playAnim('explorer-idle');
 
@@ -38,6 +42,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       jumpAlt: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE),
       dash: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SHIFT),
     };
+    this.keys.jump.on('down', () => { this.jumpQueued = true; });
+    this.keys.jumpAlt.on('down', () => { this.jumpQueued = true; });
+    this.keys.dash.on('down', () => { this.dashQueued = true; });
   }
 
   private playAnim(key: string, ignoreIfPlaying = true): void {
@@ -47,7 +54,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.play(key, true);
   }
 
-  update(time: number): void {
+  update(time: number, carrying = false): void {
     if (this.victoryMode) {
       this.playAnim('explorer-victory');
       return;
@@ -64,36 +71,42 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     }
     this.wasGrounded = grounded;
 
-    if (grounded && body.velocity.y >= 0) this.lastGroundedAt = time;
+    if (grounded && body.velocity.y >= 0 && time >= this.dashEndsAt) {
+      this.lastGroundedAt = time;
+      this.airDashUsed = false;
+    }
 
     const jumpDown = this.keys.jump.isDown || this.keys.jumpAlt.isDown;
-    if (jumpDown && !this.previousJumpDown) this.jumpPressedAt = time;
+    const tapped = this.jumpQueued;
+    const dash = this.dashQueued;
+    this.jumpQueued = this.dashQueued = false;
+    if (tapped || (jumpDown && !this.previousJumpDown)) this.jumpPressedAt = time;
+    const released = !jumpDown && this.previousJumpDown;
     this.previousJumpDown = jumpDown;
-
-    if (time < this.dashEndsAt) {
-      this.setAccelerationX(0).setVelocityX(this.facing * PLAYER.dashSpeed).setVelocityY(0);
-      body.setAllowGravity(false);
-      this.playAnim('explorer-dash');
-      if (graphicsSettings.isHigh() && time >= this.nextAfterimageAt) {
-        this.nextAfterimageAt = time + 32;
-        this.spawnAfterimage();
-      }
-      return;
-    }
-    body.setAllowGravity(true);
-
-    const canDash = time - this.lastDashAt >= PLAYER.dashCooldownMs;
-    if (Phaser.Input.Keyboard.JustDown(this.keys.dash) && canDash) {
+    const direction = Number(this.keys.right.isDown || this.keys.rightAlt.isDown) - Number(this.keys.left.isDown || this.keys.leftAlt.isDown);
+    if (dash && !this.airDashUsed && time - this.lastDashAt >= PLAYER.dashCooldownMs) {
+      if (direction) this.facing = direction;
+      this.setFlipX(this.facing < 0);
+      this.airDashUsed = true;
       this.lastDashAt = time;
       this.dashEndsAt = time + PLAYER.dashMs;
       this.nextAfterimageAt = 0;
       audioManager.play('dash');
       this.scene.cameras.main.shake(95, 0.0038);
       this.spawnDashBurst();
+    }
+    if (time < this.dashEndsAt) {
+      this.setMaxVelocity(PLAYER.dashSpeed, 900).setDragX(0).setAccelerationX(0).setVelocity(this.facing * PLAYER.dashSpeed, 0);
+      body.setAllowGravity(false);
+      this.playAnim('explorer-dash');
+      if (graphicsSettings.isHigh() && time >= this.nextAfterimageAt) {
+        this.nextAfterimageAt = time + 40;
+        this.spawnAfterimage();
+      }
       return;
     }
+    body.setAllowGravity(true);
 
-    const direction = Number(this.keys.right.isDown || this.keys.rightAlt.isDown) - Number(this.keys.left.isDown || this.keys.leftAlt.isDown);
     if (direction !== 0) {
       this.facing = direction;
       this.setFlipX(direction < 0);
@@ -113,24 +126,30 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       audioManager.play('jump');
       this.spawnJumpSparks();
     }
-    if (!jumpDown && body.velocity.y < -220) this.setVelocityY(body.velocity.y * 0.74);
+    // Cut only once on release. Per-frame multiplication penalized fast displays.
+    if ((released || (bufferedJump && canCoyoteJump && !jumpDown)) && body.velocity.y < -490) this.setVelocityY(-490);
 
     if (time < this.interactAnimUntil) {
       this.playAnim('explorer-interact');
-    } else if (!grounded) {
+    } else if (!grounded || body.velocity.y < 0) {
       this.playAnim(body.velocity.y < 0 ? 'explorer-jump' : 'explorer-fall');
     } else if (time < this.landAnimUntil) {
       this.playAnim('explorer-land');
     } else if (Math.abs(body.velocity.x) > 45) {
-      this.playAnim('explorer-run');
+      this.playAnim(carrying ? 'explorer-carry-run' : 'explorer-run');
       if (time >= this.nextFootstepAt) {
         this.nextFootstepAt = time + 230;
         audioManager.play('footstep');
         if (graphicsSettings.isHigh()) this.spawnFootstepDust();
       }
     } else {
-      this.playAnim('explorer-idle');
+      this.playAnim(carrying ? 'explorer-carry-idle' : 'explorer-idle');
     }
+  }
+
+  clearQueuedActions(): void {
+    this.jumpQueued = this.dashQueued = this.previousJumpDown = false;
+    this.jumpPressedAt = -1000;
   }
 
   dashReadiness(time: number): number {
@@ -142,17 +161,13 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.jumpPressedAt = -1000;
     this.lastGroundedAt = -1000;
     this.victoryMode = false;
+    this.airDashUsed = false;
+    this.interactAnimUntil = this.landAnimUntil = 0;
+    this.setAcceleration(0, 0);
+    (this.body as Phaser.Physics.Arcade.Body).setAllowGravity(true);
     (this.body as Phaser.Physics.Arcade.Body).reset(x, y);
     this.setAlpha(0.35);
     this.scene.tweens.add({ targets: this, alpha: 1, duration: 350 });
-  }
-
-  carryingPose(active: boolean): void {
-    if (!active || this.victoryMode) return;
-    const body = this.body as Phaser.Physics.Arcade.Body;
-    if (body.blocked.down || body.touching.down) {
-      this.playAnim(Math.abs(body.velocity.x) > 45 ? 'explorer-carry-run' : 'explorer-carry-idle');
-    }
   }
 
   playInteractPose(time: number): void {
@@ -211,29 +226,25 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   }
 
   private spawnLandingDust(): void {
-    if (!graphicsSettings.isHigh()) return;
-    const p = this.scene.add.particles(this.x, this.y + 38, 'dust', {
-      speedX: { min: -70, max: 70 },
-      speedY: { min: -24, max: -4 },
-      lifespan: 300,
-      scale: { start: 0.65, end: 0.1 },
-      alpha: { start: 0.55, end: 0 },
-      emitting: false,
-    }).setDepth(19);
-    p.explode(6);
-    this.scene.time.delayedCall(340, () => p.destroy());
+    if (graphicsSettings.getQuality() !== 'low') this.emitDust('land');
   }
 
   private spawnFootstepDust(): void {
-    const p = this.scene.add.particles(this.x - this.facing * 8, this.y + 39, 'dust', {
-      speedX: { min: -25, max: 25 },
-      speedY: { min: -16, max: -4 },
-      lifespan: 220,
-      scale: { start: 0.35, end: 0 },
-      alpha: { start: 0.4, end: 0 },
-      emitting: false,
-    }).setDepth(19);
-    p.explode(2);
-    this.scene.time.delayedCall(260, () => p.destroy());
+    this.emitDust('step');
+  }
+
+  private emitDust(kind: 'step' | 'land'): void {
+    const landing = kind === 'land';
+    let emitter = this.dust.get(kind);
+    if (!emitter) {
+      const speed = landing ? 70 : 25;
+      emitter = this.scene.add.particles(0, 0, 'dust', {
+        speedX: { min: -speed, max: speed }, speedY: { min: landing ? -24 : -16, max: -4 },
+        lifespan: landing ? 300 : 220, scale: { start: landing ? 0.65 : 0.35, end: 0 },
+        alpha: { start: landing ? 0.55 : 0.4, end: 0 }, emitting: false,
+      }).setDepth(19);
+      this.dust.set(kind, emitter);
+    }
+    emitter.explode(landing ? (graphicsSettings.isHigh() ? 6 : 3) : 2, this.x - (landing ? 0 : this.facing * 8), this.y + 38);
   }
 }

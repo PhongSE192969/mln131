@@ -1,6 +1,6 @@
 import { eventBridge } from '../game/core/EventBridge';
 
-export type GraphicsQuality = 'high' | 'low';
+export type GraphicsQuality = 'high' | 'medium' | 'low';
 
 const STORAGE_KEY = 'family-quest-graphics';
 
@@ -10,7 +10,7 @@ class GraphicsSettings {
   private load(): GraphicsQuality {
     try {
       const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null;
-      return saved === 'low' ? 'low' : 'high';
+      return saved === 'low' || saved === 'medium' ? saved : 'high';
     } catch {
       return 'high';
     }
@@ -25,6 +25,7 @@ class GraphicsSettings {
   }
 
   setQuality(quality: GraphicsQuality): void {
+    if (quality === this.quality) return;
     this.quality = quality;
     try {
       localStorage.setItem(STORAGE_KEY, quality);

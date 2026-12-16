@@ -52,11 +52,13 @@ export class MainMenuScene extends Phaser.Scene {
     audioManager.unlock();
     audioManager.play('interact');
     this.input.enabled = false;
-    eventBridge.emit('ui:nickname', { initialValue: localStorage.getItem('family-quest-nickname') ?? '' });
+    let initialValue = '';
+    try { initialValue = localStorage.getItem('family-quest-nickname') ?? ''; } catch { /* Optional preference. */ }
+    eventBridge.emit('ui:nickname', { initialValue });
   }
 
   private beginWithNickname(options: JourneyOptions): void {
-    localStorage.setItem('family-quest-nickname', options.nickname);
+    try { localStorage.setItem('family-quest-nickname', options.nickname); } catch { /* Optional preference. */ }
     if (!this.registry.get('introSeen')) {
       this.scene.start('IntroCinematicScene', options);
       return;

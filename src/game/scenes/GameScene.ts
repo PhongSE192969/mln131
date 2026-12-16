@@ -28,6 +28,7 @@ export class GameScene extends Phaser.Scene {
   private portal!: Phaser.GameObjects.Image;
   private portalGlow?: Phaser.GameObjects.Image;
   private portalRing?: Phaser.GameObjects.Image;
+  private levelBanner?: Phaser.GameObjects.Container;
   private background!: Phaser.GameObjects.Image;
   private midground?: Phaser.GameObjects.TileSprite;
   private capsules = new Map<string, CapsuleSprite>();
@@ -36,10 +37,7 @@ export class GameScene extends Phaser.Scene {
   private carriedAnswerId: string | null = null;
   private carriedVisual!: Phaser.GameObjects.Image;
   private carriedGlow?: Phaser.GameObjects.Image;
-  private interactKey!: Phaser.Input.Keyboard.Key;
-  private dropKey!: Phaser.Input.Keyboard.Key;
-  private hintKey!: Phaser.Input.Keyboard.Key;
-  private escapeKey!: Phaser.Input.Keyboard.Key;
+  private actions = new Set<number>();
   private questionIndex = 0;
   private missionState = MissionState.INACTIVE;
   private questionOpen = false;
@@ -56,6 +54,13 @@ export class GameScene extends Phaser.Scene {
   private navigationHelpShown = false;
   private lastHudTick = 0;
   private lastPrompt: string | null = null;
+  private unsubscribeGraphics?: () => void;
+  private readonly shafts: Phaser.GameObjects.Polygon[] = [];
+  private ambient?: Phaser.GameObjects.Particles.ParticleEmitter;
+  private portalParticles?: Phaser.GameObjects.Particles.ParticleEmitter;
+  private movementTime = 0;
+  private lastOnlineRequest = 0;
+  private lastHudSignature = '';
   private unsubscribePause?: () => void;
   private unsubscribeResume?: () => void;
   private reactorCores: Phaser.GameObjects.Image[] = [];
@@ -66,11 +71,15 @@ export class GameScene extends Phaser.Scene {
   private question: VisibleQuestion | null = null;
   private onlineState: HudState['online'];
   private retryWhenOnline?: () => void;
-  private reconnect = () => { if (this.scene.isActive()) this.retryWhenOnline?.(); };
+  private reconnect = () => {
+    if (!this.scene.isActive() || this.leavingLevel) return;
+    this.retryWhenOnline?.();
+  };
 
   constructor() { super('GameScene'); }
 
   create(data: { levelId?: LevelId; mode?: PlayMode }): void {
+    this.physics.resume();
     this.level = levelsById.get(data.levelId ?? 'level-1')!;
     this.registry.set('currentLevelId', this.level.id);
     this.mode = data.mode ?? 'practice';
@@ -88,7 +97,7 @@ export class GameScene extends Phaser.Scene {
     this.physics.add.collider(this.player, this.barriers);
     this.movingPlatforms.forEach((platform) => this.physics.add.collider(this.player, platform.image));
 
-    if (graphicsSettings.isHigh()) {
+    {
       this.carriedGlow = this.add.image(0, 0, 'glow-pool').setScale(0.52).setVisible(false).setDepth(29).setTint(this.level.accent).setBlendMode(Phaser.BlendModes.ADD);
     }
     this.carriedVisual = this.add.image(0, 0, 'capsule').setScale(0.76).setVisible(false).setDepth(30).setTint(this.level.accent);
@@ -103,21 +112,26 @@ export class GameScene extends Phaser.Scene {
     }).setScrollFactor(0).setDepth(45).setVisible(false);
 
     const keyboard = this.input.keyboard!;
-    this.interactKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E);
-    this.dropKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.Q);
-    this.hintKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.H);
-    this.escapeKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC);
+    const { E, Q, H, ESC } = Phaser.Input.Keyboard.KeyCodes;
+    this.actions.clear();
+    for (const code of [E, Q, H, ESC]) {
+      keyboard.addKey(code).on('down', () => {
+        if (this.onlineState !== 'pending' && !this.leavingLevel) this.actions.add(code);
+      });
+    }
 
     this.cameras.main.setBounds(0, 0, this.level.worldWidth, WORLD_HEIGHT).setZoom(1);
     this.cameras.main.startFollow(this.player, true, 0.08, 0.09, 0, 55).setDeadzone(200, 140).fadeIn(450, 3, 7, 18);
     audioManager.startMusic(this.level.musicNotes);
+    this.events.on(Phaser.Scenes.Events.RESUME, this.resetInput, this);
     this.unsubscribePause = eventBridge.on('ui:pause', () => this.pauseGame());
     this.unsubscribeResume = eventBridge.on('ui:resume', () => this.publishHud(true));
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.cleanup());
     if (this.mode === 'ranked') window.addEventListener('online', this.reconnect);
 
+    this.unsubscribeGraphics = eventBridge.on('graphics:changed', () => this.applyQuality());
+    this.applyQuality();
     this.showLevelBanner();
-    this.showFeedback('info', `Cấp ${this.level.index}: ${this.level.name}. Hãy kích hoạt thiết bị đầu cuối.`, 3600);
     if (this.mode === 'ranked' && rankedJourney.progress) {
       const completed = this.level.questionIds.filter((id) => rankedJourney.progress!.completedQuestionIds.includes(id)).length;
       this.reactorCores.slice(0, completed).forEach((core, idx) => {
@@ -131,36 +145,46 @@ export class GameScene extends Phaser.Scene {
   }
 
   update(time: number, delta: number): void {
-    if (this.leavingLevel) return;
+    if (this.leavingLevel || this.onlineState === 'pending') return;
     if (this.mode === 'practice') sessionManager.tick(delta);
-    this.player.update(time);
-    this.player.carryingPose(this.carriedAnswerId !== null);
+    this.movementTime += delta;
+    this.player.update(this.movementTime, this.carriedAnswerId !== null);
 
     // Subtle parallax & camera look-ahead
     const cam = this.cameras.main;
     const targetOffsetX = this.player.flipX ? 85 : -85;
-    cam.followOffset.x = Phaser.Math.Linear(cam.followOffset.x, targetOffsetX, 0.045);
+    cam.followOffset.x = Phaser.Math.Linear(cam.followOffset.x, targetOffsetX, 1 - Math.pow(0.955, delta / (1000 / 60)));
     const scrollNorm = Phaser.Math.Clamp(cam.scrollX / Math.max(1, this.level.worldWidth - GAME_WIDTH), 0, 1);
     this.background.x = GAME_WIDTH / 2 + (0.5 - scrollNorm) * 140;
     if (this.midground) this.midground.tilePositionX = cam.scrollX * 0.25;
 
-    this.carriedVisual.setPosition(this.player.x, this.player.y - 68).setFlipX(this.player.flipX);
-    this.carriedGlow?.setPosition(this.player.x, this.player.y - 68);
-    this.updateMovingPlatforms(time);
+    if (this.carriedAnswerId) this.carriedVisual.setPosition(this.player.x, this.player.y - 68).setFlipX(this.player.flipX);
+    if (this.carriedAnswerId) this.carriedGlow?.setPosition(this.player.x, this.player.y - 68);
+    this.updateMovingPlatforms(this.movementTime);
 
     const nearby = this.findNearbyCapsule();
     this.capsules.forEach((capsule, id) => {
       if (capsule.visible && capsule.y > WORLD_HEIGHT + 80) this.resetCapsule(id);
-      this.capsuleLabels.get(id)?.setPosition(capsule.x, capsule.y - 52).setVisible(capsule.visible);
+      const inView = capsule.visible && capsule.x > cam.scrollX - 145 && capsule.x < cam.scrollX + GAME_WIDTH + 145;
+      const label = this.capsuleLabels.get(id);
+      label?.setVisible(inView && nearby !== capsule && Math.abs(this.player.x - capsule.x) > 48);
+      if (label?.visible) {
+        const margin = label.width / 2 + 12;
+        const x = capsule.x - cam.scrollX;
+        label.setVisible(x > 12 && x < GAME_WIDTH - 12);
+        label.setPosition(cam.scrollX + Phaser.Math.Clamp(x, margin, GAME_WIDTH - margin), capsule.y - 62);
+      }
       const aura = this.capsuleAuras.get(id);
       if (aura) {
-        aura.setPosition(capsule.x, capsule.y).setVisible(capsule.visible);
+        aura.setVisible(inView && graphicsSettings.getQuality() !== 'low');
+        if (!aura.visible) return;
+        aura.setPosition(capsule.x, capsule.y);
         aura.setScale(nearby === capsule ? 0.65 : 0.45);
       }
     });
 
     if (this.portalRing && this.portalUnlocked) {
-      this.portalRing.rotation += 0.015;
+      this.portalRing.rotation += delta * 0.0009;
     }
 
     if (this.player.y > WORLD_HEIGHT + 80) this.respawn();
@@ -173,10 +197,11 @@ export class GameScene extends Phaser.Scene {
     }
 
     const prompt = this.getInteractionPrompt();
-    if (Phaser.Input.Keyboard.JustDown(this.interactKey)) this.interact(time);
-    if (Phaser.Input.Keyboard.JustDown(this.dropKey)) this.dropCapsule();
-    if (Phaser.Input.Keyboard.JustDown(this.hintKey)) this.useHint();
-    if (Phaser.Input.Keyboard.JustDown(this.escapeKey)) this.pauseGame();
+    const { E, Q, H, ESC } = Phaser.Input.Keyboard.KeyCodes;
+    if (this.actions.delete(E)) this.interact(time);
+    if (this.actions.delete(Q)) this.dropCapsule();
+    if (this.actions.delete(H)) this.useHint();
+    if (this.actions.delete(ESC)) this.pauseGame();
     if (prompt !== this.lastPrompt || time - this.lastHudTick >= 100) {
       this.lastPrompt = prompt;
       this.lastHudTick = time;
@@ -185,6 +210,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   private resetRuntimeState(): void {
+    this.movementTime = 0;
+    this.lastHudSignature = '';
+    this.shafts.length = 0;
+    this.portalParticles = undefined;
+    this.midground = undefined;
     this.questionIndex = 0;
     this.missionState = MissionState.INACTIVE;
     this.questionOpen = false;
@@ -215,6 +245,7 @@ export class GameScene extends Phaser.Scene {
 
   private showLevelBanner(): void {
     const container = this.add.container(GAME_WIDTH / 2, 138).setScrollFactor(0).setDepth(50).setAlpha(0);
+    this.levelBanner = container;
     const bg = this.add.rectangle(0, 0, 560, 74, 0x020617, 0.86).setStrokeStyle(1.5, this.level.accent, 0.85);
     const title = this.add.text(0, -13, `CẤP ${this.level.index}  •  ${this.level.name.toUpperCase()}`, {
       fontFamily: 'Chakra Petch, Arial, sans-serif', fontSize: '20px', fontStyle: 'bold', color: this.level.accentCss, letterSpacing: 3,
@@ -259,26 +290,28 @@ export class GameScene extends Phaser.Scene {
         .setAlpha(0.82);
     }
 
+    // Do not draw a false floor over a hazard.
     // Ground structural deck along bottom
     const platKey = this.textures.exists(`platform-${this.level.id}`) ? `platform-${this.level.id}` : 'platform';
-    this.add.tileSprite(this.level.worldWidth / 2, 825, this.level.worldWidth, 120, platKey)
-      .setTileScale(1.2)
-      .setTint(0x09111e)
-      .setAlpha(0.7)
-      .setDepth(-4);
+    for (const { x, width, y } of this.level.platforms) {
+      if (y !== 780) continue;
+      this.add.tileSprite(x + width / 2, 834, width, 108, platKey)
+        .setTileScale(1.2).setTint(0x09111e).setAlpha(0.7).setDepth(-4);
+    }
 
-    if (graphicsSettings.isHigh()) {
+    {
       // Diagonal atmospheric light shafts
       for (let x = 280; x < this.level.worldWidth; x += 680) {
         const beam = this.add.polygon(x, 380, [0, 0, 140, 0, 260, 760, 80, 760], this.level.accent, 0.045)
           .setScrollFactor(0.6)
           .setDepth(-8)
           .setBlendMode(Phaser.BlendModes.ADD);
+        this.shafts.push(beam);
         this.tweens.add({ targets: beam, alpha: { from: 0.025, to: 0.065 }, duration: 2400 + (x % 500), yoyo: true, repeat: -1 });
       }
 
       // Ambient level particles
-      this.add.particles(0, 0, 'spark', {
+      this.ambient = this.add.particles(0, 0, 'spark', {
         x: { min: 0, max: this.level.worldWidth },
         y: { min: 90, max: 660 },
         lifespan: { min: 2600, max: 5200 },
@@ -316,12 +349,32 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  private applyQuality(): void {
+    const quality = graphicsSettings.getQuality();
+    const lit = quality !== 'low';
+    for (const beam of this.shafts) beam.setVisible(quality === 'high');
+    for (const glow of [this.terminalGlow, this.portalGlow, this.checkpointGlow]) {
+      glow?.setVisible(lit).setAlpha(quality === 'high' ? 1 : 0.7);
+    }
+    this.carriedGlow?.setVisible(lit && !!this.carriedAnswerId);
+    for (const emitter of [this.ambient, this.portalParticles]) {
+      if (!emitter) continue;
+      emitter.setVisible(lit);
+      emitter.frequency = (emitter === this.ambient ? 190 : 80) * (quality === 'medium' ? 3 : 1);
+      if (lit) emitter.start(); else emitter.stop(true);
+    }
+  }
+
   private createPlatforms(): void {
     const platKey = this.textures.exists(`platform-${this.level.id}`) ? `platform-${this.level.id}` : 'platform';
     this.platforms = this.physics.add.staticGroup();
     this.level.platforms.forEach(({ x, y, width }) => {
       const platform = this.platforms.create(x + width / 2, y, platKey) as Phaser.Physics.Arcade.Image;
       platform.setDisplaySize(width, 36).refreshBody().setDepth(4);
+      if (width > 500) {
+        platform.setVisible(false);
+        this.add.tileSprite(x + width / 2, y, width, 36, platKey).setTileScale(1, 0.9).setDepth(4);
+      }
       if (y < 780) this.enableLandingOnly(platform);
     });
     this.movingPlatforms = (this.level.movingPlatforms ?? []).map((spec) => {
@@ -357,7 +410,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private createObjectives(): void {
-    if (graphicsSettings.isHigh()) {
+    {
       this.terminalGlow = this.add.image(this.level.terminal.x, this.level.terminal.y - 10, 'glow-pool')
         .setScale(1.35).setDepth(6).setTint(this.level.accent).setBlendMode(Phaser.BlendModes.ADD);
       this.checkpointGlow = this.add.image(this.level.checkpoint.x, this.level.checkpoint.y - 20, 'glow-pool')
@@ -448,6 +501,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private openQuestion(question: VisibleQuestion, hint: string | null = null): void {
+    if (this.levelBanner?.active) this.levelBanner.setVisible(false);
     this.question = question;
     this.missionState = MissionState.QUESTION_ACTIVATED;
     this.questionOpen = true;
@@ -459,7 +513,7 @@ export class GameScene extends Phaser.Scene {
     this.missionState = MissionState.SEARCHING_ANSWER;
     audioManager.play('interact');
     this.spawnShockwave(this.terminal.x, this.terminal.y - 30, this.level.accent);
-    this.showFeedback('info', 'Ba viên đáp án đã được triển khai. Hãy đọc kỹ và mang một viên trở lại.', 3300);
+    this.showFeedback('info', 'Tìm ba viên phát sáng. Đến gần để đọc, nhấn E để nhặt.', 2700);
   }
 
   private spawnCapsules(): void {
@@ -467,7 +521,7 @@ export class GameScene extends Phaser.Scene {
     const randomized = Phaser.Utils.Array.Shuffle([...this.currentQuestion.answers]);
     randomized.forEach((answer, index) => {
       const spawn = this.level.capsuleSpawns[index];
-      if (graphicsSettings.isHigh()) {
+      {
         const aura = this.add.image(spawn.x, spawn.y, 'glow-pool')
           .setScale(0.45).setDepth(11).setTint(this.level.accent).setBlendMode(Phaser.BlendModes.ADD);
         this.capsuleAuras.set(answer.id, aura);
@@ -481,7 +535,7 @@ export class GameScene extends Phaser.Scene {
       this.tweens.add({ targets: capsule, angle: { from: -3, to: 3 }, duration: 820 + index * 90, yoyo: true, repeat: -1 });
       const shortLabel = answer.text.length > 34 ? `${answer.text.slice(0, 33)}…` : answer.text;
       const label = this.add.text(spawn.x, spawn.y - 52, `${String.fromCharCode(65 + index)} • ${shortLabel}`, {
-        fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: '11px', fontStyle: 'bold', color: '#f8fafc',
+        fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: '12px', fontStyle: 'bold', color: '#f8fafc',
         backgroundColor: '#020617ee', padding: { x: 8, y: 4 },
       }).setOrigin(0.5).setDepth(13);
       this.capsules.set(answer.id, capsule);
@@ -492,7 +546,10 @@ export class GameScene extends Phaser.Scene {
   private clearCapsules(): void {
     this.capsuleColliders.forEach((collider) => collider.destroy());
     this.capsuleColliders = [];
-    this.capsules.forEach((capsule) => capsule.destroy());
+    this.capsules.forEach((capsule) => {
+      this.tweens.killTweensOf?.(capsule);
+      capsule.destroy();
+    });
     this.capsuleLabels.forEach((label) => label.destroy());
     this.capsuleAuras.forEach((aura) => aura.destroy());
     this.capsules.clear();
@@ -502,15 +559,17 @@ export class GameScene extends Phaser.Scene {
 
   private getInteractionPrompt(): string | null {
     if (this.onlineState === 'pending') return 'Đang chờ xác nhận từ máy chủ…';
+    if (this.missionState === MissionState.SEARCHING_ANSWER && this.findNearbyCapsule()) return '[E] Thu thập viên đáp án';
     if (withinRadius(this.player, this.portal, 125)) return this.portalUnlocked ? '[E] Đi qua cổng chuyển cấp' : 'Cổng chưa đủ năng lượng tri thức';
     if (withinRadius(this.player, this.terminal, 130)) {
+      if (this.portalUnlocked) return 'Cổng đã mở • Đi về bên phải';
       if (this.missionState === MissionState.INACTIVE) return '[E] Kích hoạt câu hỏi';
-      if (this.missionState === MissionState.CARRYING_ANSWER) return '[E] Nộp viên đáp án';
+      if (this.missionState === MissionState.CARRYING_ANSWER) return this.onlineState === 'retry' ? '[E] Thử nộp lại' : '[E] Nộp viên đáp án';
       if (this.missionState === MissionState.CORRECT_FEEDBACK || this.missionState === MissionState.MISSION_COMPLETED) return '[E] Tiếp tục sau phần giải thích';
       return '[E] Xem lại câu hỏi';
     }
     const nearby = this.findNearbyCapsule();
-    if (nearby) return this.carriedAnswerId ? 'Bạn chỉ có thể mang một viên' : '[E] Thu thập viên đáp án';
+    if (nearby && this.questionOpen) return this.carriedAnswerId ? 'Bạn chỉ có thể mang một viên' : '[E] Thu thập viên đáp án';
     if (this.carriedAnswerId) return '[Q] Đặt viên đáp án xuống';
     if (this.questionOpen && !this.hintUsed) return '[H] Sử dụng gợi ý (-10 điểm)';
     return null;
@@ -519,21 +578,24 @@ export class GameScene extends Phaser.Scene {
   private interact(time: number): void {
     if (time < this.inputLockUntil || this.onlineState === 'pending') return;
     audioManager.unlock();
+    // A dropped capsule beside a terminal or portal must still be collectible.
+    if (!this.carriedAnswerId && this.missionState === MissionState.SEARCHING_ANSWER) {
+      const nearby = this.findNearbyCapsule();
+      if (nearby) { this.collectCapsule(nearby); return; }
+    }
     if (withinRadius(this.player, this.portal, 125)) {
       if (this.portalUnlocked && this.missionState === MissionState.LEVEL_COMPLETED) this.completeLevel();
       else this.showFeedback('error', 'Hãy hoàn thành tất cả nhiệm vụ tri thức trước.', 2200);
       return;
     }
     if (withinRadius(this.player, this.terminal, 130)) {
-      this.player.playInteractPose?.(time);
+      this.player.playInteractPose?.(this.movementTime);
       if (this.missionState === MissionState.INACTIVE) this.activateQuestion();
       else if (this.missionState === MissionState.CARRYING_ANSWER) this.submitCapsule();
       else if (this.missionState === MissionState.CORRECT_FEEDBACK || this.missionState === MissionState.MISSION_COMPLETED) this.advanceAfterCorrect();
-      else { this.questionOpen = true; audioManager.play('interact'); }
+      else if (!this.portalUnlocked) { this.questionOpen = true; audioManager.play('interact'); }
       return;
     }
-    const capsule = this.findNearbyCapsule();
-    if (capsule && !this.carriedAnswerId && this.missionState === MissionState.SEARCHING_ANSWER) this.collectCapsule(capsule);
   }
 
   private findNearbyCapsule(): CapsuleSprite | null {
@@ -548,22 +610,25 @@ export class GameScene extends Phaser.Scene {
   }
 
   private collectCapsule(capsule: CapsuleSprite): void {
+    if (this.carriedAnswerId || !capsule.active || this.missionState !== MissionState.SEARCHING_ANSWER) return;
+    this.retryWhenOnline = undefined;
     this.carriedAnswerId = capsule.answerData.id;
     capsule.disableBody(true, true);
     this.capsuleLabels.get(capsule.answerData.id)?.setVisible(false);
     this.capsuleAuras.get(capsule.answerData.id)?.setVisible(false);
     this.carriedVisual.setVisible(true);
-    this.carriedGlow?.setVisible(true);
+    this.carriedGlow?.setVisible(graphicsSettings.getQuality() !== 'low');
     this.missionState = MissionState.CARRYING_ANSWER;
     audioManager.play('collect');
     this.spawnBurst(this.player.x, this.player.y - 15, this.level.accent);
     this.spawnShockwave(capsule.x, capsule.y, this.level.accent);
-    this.showFeedback('info', `Đang mang: ${capsule.answerData.text}`, 1800);
+    this.showFeedback('info', 'Đã nhặt viên. Quay về thiết bị và nhấn E để nộp.', 1600);
   }
 
   private dropCapsule(): void {
     if (!this.carriedAnswerId || this.missionState !== MissionState.CARRYING_ANSWER) return;
     if (this.mode === 'ranked' && (this.onlineState === 'pending' || rankedJourney.pendingAnswer(this.currentQuestion.id))) return;
+    this.retryWhenOnline = undefined;
     const capsule = this.capsules.get(this.carriedAnswerId)!;
     capsule.enableBody(true, this.player.x + (this.player.flipX ? -48 : 48), this.player.y - 15, true, true);
     capsule.setVelocity(this.player.flipX ? -90 : 90, -120);
@@ -593,21 +658,23 @@ export class GameScene extends Phaser.Scene {
 
   private submitCapsule(): void {
     if (!this.carriedAnswerId || this.missionState !== MissionState.CARRYING_ANSWER) return;
+    if (!withinRadius(this.player, this.terminal, 130)) return;
     const answerId = this.carriedAnswerId;
     if (this.mode === 'ranked') {
       this.requestOnline(async () => {
         const answer = await rankedJourney.submit(this.currentQuestion.id, answerId);
-        this.resolveSubmission(answerId, answer.correct, answer.explanation ?? undefined, answer.example ?? undefined);
+        this.resolveSubmission(answerId, answer.correct, answer.scoreChange, answer.explanation ?? undefined, answer.example ?? undefined);
       });
       return;
     }
     const question = practiceQuestion(this.currentQuestion.id);
     const correct = answerId === question.correctAnswerId;
-    sessionManager.recordAttempt(question.id, answerId, correct, this.hintUsed);
-    this.resolveSubmission(answerId, correct, question.explanation, question.realLifeExample);
+    const previous = sessionManager.get().score;
+    if (!sessionManager.recordAttempt(question.id, answerId, correct, this.hintUsed)) return;
+    this.resolveSubmission(answerId, correct, sessionManager.get().score - previous, question.explanation, question.realLifeExample);
   }
 
-  private resolveSubmission(answerId: string, correct: boolean, explanation?: string, example?: string): void {
+  private resolveSubmission(answerId: string, correct: boolean, scoreChange: number, explanation?: string, example?: string): void {
     this.missionState = MissionState.ANSWER_SUBMITTED;
     this.carriedAnswerId = null;
     this.carriedVisual.setVisible(false);
@@ -630,7 +697,8 @@ export class GameScene extends Phaser.Scene {
       this.cameras.main.shake(180, 0.0065);
       this.spawnBurst(this.terminal.x, this.terminal.y - 60, COLORS.rose);
       this.spawnShockwave(this.terminal.x, this.terminal.y - 30, COLORS.rose);
-      this.showFeedback('error', '-20 • Chưa chính xác. Hãy xem lại khái niệm và thử một viên khác.', 3200);
+      const penalty = scoreChange < 0 ? `${scoreChange} điểm` : 'Điểm đã ở mức 0';
+      this.showFeedback('error', `Chưa chính xác. ${penalty}. Hãy thử một viên khác.`, 3200);
       this.time.delayedCall(700, () => {
         this.resetCapsule(answerId);
         this.missionState = MissionState.SEARCHING_ANSWER;
@@ -649,7 +717,8 @@ export class GameScene extends Phaser.Scene {
       this.portalGlow?.setTint(this.level.accent).setScale(1.8);
       this.portalRing?.setAlpha(0.75);
       this.tweens.add({ targets: this.portal, scale: { from: 0.96, to: 1.05 }, duration: 850, yoyo: true, repeat: -1 });
-      this.add.particles(this.portal.x, this.portal.y, 'spark', { speed: { min: 25, max: 85 }, lifespan: 950, scale: { start: 0.65, end: 0 }, frequency: 80, tint: this.level.accent, blendMode: 'ADD' }).setDepth(9);
+      this.portalParticles = this.add.particles(this.portal.x, this.portal.y, 'spark', { speed: { min: 25, max: 85 }, lifespan: 950, scale: { start: 0.65, end: 0 }, frequency: 80, tint: this.level.accent, blendMode: 'ADD' }).setDepth(9);
+      this.applyQuality();
       this.spawnShockwave(this.portal.x, this.portal.y, this.level.accent);
       audioManager.play('portal');
       this.showFeedback('success', 'Tất cả nhiệm vụ đã hoàn thành. Cổng chuyển cấp đã mở!', 4000);
@@ -664,6 +733,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private useHint(): void {
+    if (this.onlineState === 'pending' || (this.mode === 'ranked' && this.question && rankedJourney.pendingAnswer(this.question.id))) return;
     if (!this.questionOpen || this.hintUsed || ![MissionState.SEARCHING_ANSWER, MissionState.CARRYING_ANSWER].includes(this.missionState)) return;
     if (this.mode === 'ranked') {
       this.requestOnline(async () => this.displayHint(await rankedJourney.hint(this.currentQuestion.id)));
@@ -677,7 +747,7 @@ export class GameScene extends Phaser.Scene {
     this.hintUsed = true;
     this.hintText = hint;
     audioManager.play('interact');
-    this.showFeedback('info', `Gợi ý (-10): ${this.hintText}`, 5200);
+    this.showFeedback('info', 'Đã mở gợi ý trong bảng câu hỏi.', 1800);
   }
 
   private activateNextCore(): void {
@@ -710,11 +780,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   private spawnBurst(x: number, y: number, tint: number): void {
-    if (!graphicsSettings.isHigh()) return;
+    if (graphicsSettings.getQuality() === 'low') return;
     const burst = this.add.particles(x, y, 'spark', {
       speed: { min: 70, max: 190 }, angle: { min: 0, max: 360 }, lifespan: 560, quantity: 20, scale: { start: 0.95, end: 0 }, tint, emitting: false,
     }).setDepth(40).setBlendMode(Phaser.BlendModes.ADD);
-    burst.explode(20);
+    burst.explode(graphicsSettings.isHigh() ? 20 : 8);
     this.time.delayedCall(650, () => burst.destroy());
   }
 
@@ -726,6 +796,7 @@ export class GameScene extends Phaser.Scene {
 
   private showFeedback(kind: FeedbackState['kind'], message: string, duration: number): void {
     if (this.feedback?.explanation) return;
+    if (this.levelBanner?.active) this.levelBanner.setVisible(false);
     this.feedbackTimer?.remove(false);
     this.feedback = { kind, message };
     this.publishHud();
@@ -738,15 +809,22 @@ export class GameScene extends Phaser.Scene {
     const practice = ranked ? null : sessionManager.get();
     const carried = this.carriedAnswerId ? this.capsules.get(this.carriedAnswerId)?.answerData.text ?? null : null;
     const nearby = this.player ? this.findNearbyCapsule()?.answerData.text ?? null : null;
+    const elapsed = ranked ? Math.max(0, Math.floor((Date.now() - Date.parse(ranked.startedAt)) / 1000)) : Math.floor(practice!.activeSeconds);
+    const dashReady = this.player ? this.player.dashReadiness(this.movementTime) : 1;
+    const prompt = this.getInteractionPrompt();
+    const signature = [elapsed, dashReady, prompt, this.questionIndex, this.missionState, this.onlineState, carried,
+      nearby, this.hintText, this.feedback?.message, this.questionOpen, ranked?.score ?? practice!.score].join('|');
+    if (!force && signature === this.lastHudSignature) return;
+    this.lastHudSignature = signature;
     eventBridge.emit('hud:update', {
       visible: true, nickname: ranked?.nickname ?? practice!.nickname,
-      mission: this.portalUnlocked ? 'Đi tới cổng chuyển cấp' : this.missionState === MissionState.INACTIVE ? 'Kích hoạt câu hỏi tại thiết bị đầu cuối' : 'Tìm và vận chuyển đáp án phù hợp',
+      mission: this.portalUnlocked ? 'Đi tới cổng chuyển cấp' : this.missionState === MissionState.INACTIVE ? 'Kích hoạt câu hỏi tại thiết bị đầu cuối' : this.feedback?.explanation ? 'Đọc giải thích rồi nhấn E tại thiết bị' : this.carriedAnswerId ? 'Mang viên về thiết bị để nộp' : 'Tìm và vận chuyển đáp án phù hợp',
       missionState: this.missionState, score: ranked?.score ?? practice!.score,
-      elapsed: ranked ? Math.max(0, Math.floor((Date.now() - Date.parse(ranked.startedAt)) / 1000)) : Math.floor(practice!.activeSeconds),
+      elapsed,
       level: this.level.name, levelIndex: this.level.index,
       completedLevels: ranked ? this.level.index - 1 + Number(this.portalUnlocked) : practice!.completedLevelIds.length,
       questionProgress: `${Math.min(this.questionIndex + 1, this.level.questionIds.length)}/${this.level.questionIds.length}`,
-      carried, nearbyAnswer: nearby, prompt: this.getInteractionPrompt(), dashReady: this.player ? this.player.dashReadiness(this.time.now) : 1,
+      carried, nearbyAnswer: nearby, prompt, dashReady,
       feedback: this.feedback, questionOpen: this.questionOpen, question: this.questionOpen ? this.currentQuestion : null,
       hintAvailable: this.questionOpen && !this.hintUsed, hintText: this.hintText, portalUnlocked: this.portalUnlocked, online: this.onlineState,
     } satisfies HudState);
@@ -783,27 +861,58 @@ export class GameScene extends Phaser.Scene {
   private requestOnline(operation: () => Promise<void>): void {
     if (this.onlineState === 'pending') return;
     this.retryWhenOnline = undefined;
+    const request = ++this.lastOnlineRequest;
     this.onlineState = 'pending';
+    this.physics.pause();
+    this.player.setVelocity(0, 0).setAcceleration(0, 0);
+    this.input.keyboard?.resetKeys();
+    this.player.clearQueuedActions();
     this.publishHud();
     void operation().then(() => {
+      if (request !== this.lastOnlineRequest) return;
+      this.physics.resume();
+      this.input.keyboard?.resetKeys();
+      this.player.clearQueuedActions();
       this.onlineState = 'ready';
       if (!this.leavingLevel && this.scene.isActive()) this.publishHud();
     }, (error) => {
+      if (request !== this.lastOnlineRequest) return;
+      this.physics.resume();
+      this.input.keyboard?.resetKeys();
+      this.player.clearQueuedActions();
       this.onlineState = 'retry';
-      if (!(error instanceof OnlineError) || error.code === 'network') this.retryWhenOnline = () => this.requestOnline(operation);
+      if (!(error instanceof OnlineError) || error.code === 'network') this.retryWhenOnline = () => {
+        // Replay only in the same interaction zone. Never pick up or submit from afar.
+        if (this.portalUnlocked ? withinRadius(this.player, this.portal, 125) : withinRadius(this.player, this.terminal, 130)) {
+          this.requestOnline(operation);
+        }
+      };
       if (this.scene.isActive()) this.showFeedback('error', onlineMessage(error), 5400);
     });
   }
 
+  private resetInput(): void {
+    this.actions.clear();
+    this.input.keyboard?.resetKeys();
+    this.player.clearQueuedActions();
+    this.publishHud(true);
+  }
+
   private cleanup(): void {
+    this.actions.clear();
+    this.events.off(Phaser.Scenes.Events.RESUME, this.resetInput, this);
     this.capsules.clear();
     this.capsuleLabels.clear();
     this.capsuleAuras.clear();
     this.capsuleColliders = [];
+    this.lastOnlineRequest++;
+    this.unsubscribeGraphics?.();
+    audioManager.stopMusic();
+    this.retryWhenOnline = undefined;
     this.unsubscribePause?.();
     this.unsubscribeResume?.();
     if (this.mode === 'ranked') window.removeEventListener('online', this.reconnect);
     eventBridge.emit('hud:hide', undefined);
-    this.input.keyboard?.removeAllListeners();
+    this.input.keyboard?.resetKeys();
   }
 }

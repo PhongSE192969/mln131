@@ -16,6 +16,17 @@ export default defineConfig(({ mode }) => {
       'import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY': JSON.stringify(/^sb_publishable_[A-Za-z0-9_-]+$/.test(key) ? key : ''),
       'import.meta.env.VITE_TURNSTILE_SITE_KEY': JSON.stringify(/^[0-9]x[A-Za-z0-9_-]+$/.test(siteKey) ? siteKey : ''),
     },
-    build: { target: 'es2022', sourcemap: true },
+    build: {
+      target: 'es2022',
+      sourcemap: false,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('/node_modules/phaser/')) return 'phaser';
+            if (id.includes('/node_modules/@supabase/')) return 'supabase';
+          },
+        },
+      },
+    },
   };
 });

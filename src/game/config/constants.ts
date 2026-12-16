@@ -4,11 +4,11 @@ export const WORLD_WIDTH = 3600;
 export const WORLD_HEIGHT = 900;
 
 export const PLAYER = {
-  speed: 320,
-  acceleration: 1900,
-  drag: 1650,
-  // A held jump rises about 164 px before collision and landing adjustments.
-  jumpVelocity: -735,
+  speed: 350,
+  acceleration: 2350,
+  drag: 2400,
+  // A held jump rises about 180 px before collision and landing adjustments.
+  jumpVelocity: -780,
   gravity: 1650,
   coyoteMs: 120,
   jumpBufferMs: 140,

@@ -14,23 +14,32 @@ const hiddenHud: HudState = {
 };
 
 export default function App() {
+  const [fullscreenError, setFullscreenError] = useState(false);
   const [hud, setHud] = useState<HudState>(hiddenHud);
   const hideHud = useCallback(() => setHud(hiddenHud), []);
 
   useEffect(() => {
     const offHud = eventBridge.on('hud:update', setHud);
     const offHide = eventBridge.on('hud:hide', hideHud);
-    const offFullscreen = eventBridge.on('ui:fullscreen', () => {
-      if (!document.fullscreenElement) void document.documentElement.requestFullscreen();
-      else void document.exitFullscreen();
+    let timer: number | undefined;
+    const offFullscreen = eventBridge.on('ui:fullscreen', async () => {
+      try {
+        if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+        else await document.exitFullscreen();
+      } catch {
+        setFullscreenError(true);
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => setFullscreenError(false), 3500);
+      }
     });
-    return () => { offHud(); offHide(); offFullscreen(); };
+    return () => { offHud(); offHide(); offFullscreen(); window.clearTimeout(timer); };
   }, [hideHud]);
 
   return (
     <main className="relative h-[100dvh] w-screen overflow-hidden bg-[#020617]">
       <GameCanvas />
       <Hud state={hud} />
+      {fullscreenError && <div role="status" className="absolute bottom-3 left-1/2 z-50 -translate-x-1/2 rounded bg-slate-950 p-3 text-white">Trình duyệt đang chặn toàn màn hình. Hãy thử phím F11.</div>}
       <SettingsModal />
       <NicknameModal />
       <LeaderboardModal />

@@ -98,8 +98,10 @@ export class IntroCinematicScene extends Phaser.Scene {
     }
     this.slideIndex = index;
     const slide = SLIDES[index];
-    this.bgImage.setTexture(slide.bgKey).setScale(1.06);
-    this.tweens.add({ targets: this.bgImage, scale: 1.0, duration: 3100, ease: 'Sine.out' });
+    this.bgImage.setTexture(slide.bgKey);
+    const fit = Math.max(GAME_WIDTH / this.bgImage.width, GAME_HEIGHT / this.bgImage.height);
+    this.bgImage.setScale(fit * 1.06);
+    this.tweens.add({ targets: this.bgImage, scale: fit, duration: 3100, ease: 'Sine.out' });
 
     this.tagText.setText(slide.tag).setColor(slide.accentCss);
     this.titleText.setText(slide.title);

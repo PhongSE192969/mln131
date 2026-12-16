@@ -16,7 +16,7 @@ export const getLeaderboard = (limit: number, offset: number) =>
   onlineRpc<LeaderboardEntry[]>('get_leaderboard', { p_limit: limit, p_offset: offset });
 export const getPersonalBest = () => onlineRpc<PersonalBest | null>('get_personal_best');
 export const getPersonalHistory = (offset: number) =>
-  onlineRpc<VerifiedResult[]>('get_personal_history', { p_limit: 10, p_offset: offset });
+  onlineRpc<VerifiedResult[]>('get_personal_history', { p_limit: 11, p_offset: offset });
 
 export function formatMilliseconds(ms: number): string {
   const seconds = Math.floor(ms / 1000);

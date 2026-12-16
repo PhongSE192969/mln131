@@ -66,7 +66,9 @@ export class PauseScene extends Phaser.Scene {
         });
       });
     }
-    this.input.keyboard?.once('keydown-ESC', () => this.resume());
+    const resume = () => this.resume();
+    this.input.keyboard?.on('keydown-ESC', resume);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.input.keyboard?.off('keydown-ESC', resume));
   }
 
   private resume(): void {

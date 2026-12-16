@@ -67,6 +67,7 @@ assert(levels.map((level) => level.questionIds.length).join(',') === '3,4,3,4', 
 assert(levels.every((level) => level.questionIds.every((id) => questionBank.some((q) => q.id === id && q.levelId === level.id))), 'Level/question mapping is invalid');
 let score = 0;
 for (let index = 0; index < 14; index += 1) score = applyScore(score, 'correct');
+assert(applyScore(1390, 'correct') === 1400, 'Score cap must be 1400');
 assert(score === SCORE_RULES.maximumBase, 'Maximum base score must be 1400');
 assert(applyScore(10, 'incorrect') === 0 && applyScore(5, 'hint') === 0, 'Score floor must be zero');
 const mock = (sessionId, points, time) => ({ sessionId, nickname: sessionId, score: points, completionSeconds: time, questionsCompleted: 14, incorrectAttempts: 0, hintsUsed: 0, rating: '', completedAt: '' });
@@ -92,7 +93,7 @@ function actor(point = {}) {
     setTexture() { return this; },
     setTint() { return this; },
     respawn(x, y) { Object.assign(this, { x, y }); },
-    destroy() { this.disableBody(); },
+    start() {}, stop() {}, destroy() { this.disableBody(); },
   };
 }
 
@@ -147,6 +148,8 @@ for (const level of levels) {
       const wrong = [...scene.capsules.values()].find((capsule) => capsule.answerData.id !== question.correctAnswerId);
       interactAt(wrong);
       assert(scene.carriedAnswerId === wrong.answerData.id && !wrong.visible, 'Collect failed');
+      scene.submitCapsule();
+      assert(scene.carriedAnswerId === wrong.answerData.id && !session.incorrectAttempts, 'Cannot submit outside terminal');
       scene.dropCapsule();
       assert(scene.carriedAnswerId === null && wrong.visible, 'Drop did not restore the capsule');
       interactAt(wrong);
@@ -155,6 +158,7 @@ for (const level of levels) {
       interactAt(wrong);
       interactAt(level.terminal);
       interactAt(level.terminal);
+      assert(scene.feedback?.message.includes('mức 0'), 'Wrong penalty message at score floor');
       assert(session.incorrectAttempts === 1, 'Wrong submission counted more than once');
       advance(1000);
       assert(wrong.visible && scene.missionState === MissionState.SEARCHING_ANSWER, 'Wrong capsule did not return for retry');

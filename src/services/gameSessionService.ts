@@ -74,7 +74,7 @@ class RankedJourney {
 
   async submit(questionId: string, answerId: string): Promise<Submission> {
     const { p_session_id } = this.sessionParam();
-    const old = JSON.parse(sessionStorage.getItem(ANSWER_REQUEST) || 'null') as { sessionId: string; questionId: string; answerId: string; key: string } | null;
+    const old = this.readPending();
     if (old?.sessionId === p_session_id && old.questionId === questionId && old.answerId !== answerId) throw new OnlineError('stale_question');
     const key = old?.sessionId === p_session_id && old.questionId === questionId ? old.key : crypto.randomUUID();
     sessionStorage.setItem(ANSWER_REQUEST, JSON.stringify({ sessionId: p_session_id, questionId, answerId, key }));
@@ -93,8 +93,15 @@ class RankedJourney {
     }
   }
 
+  private readPending(): { sessionId: string; questionId: string; answerId: string; key: string } | null {
+    try {
+      const entry = JSON.parse(sessionStorage.getItem(ANSWER_REQUEST) || 'null');
+      return entry && ['sessionId', 'questionId', 'answerId', 'key'].every(field => typeof entry[field] === 'string') ? entry : null;
+    } catch { return null; }
+  }
+
   pendingAnswer(questionId: string): string | null {
-    const old = JSON.parse(sessionStorage.getItem(ANSWER_REQUEST) || 'null');
+    const old = this.readPending();
     return old?.sessionId === this.progress?.sessionId && old?.questionId === questionId ? old.answerId : null;
   }
 
@@ -128,6 +135,10 @@ class RankedJourney {
   }
 
   private setProgress(progress: RankedProgress): RankedProgress {
+    const pending = this.readPending();
+    if (pending && (progress.sessionId !== pending.sessionId || progress.completedQuestionIds.includes(pending.questionId))) {
+      sessionStorage.removeItem(ANSWER_REQUEST);
+    }
     this.progress = progress;
     return progress;
   }
