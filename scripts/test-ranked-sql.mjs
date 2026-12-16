@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 
+export let testedLeaders;
 const db = new PGlite();
 try {
   await db.exec(`create role anon; create role authenticated; create schema auth;
@@ -98,6 +99,7 @@ try {
     assert.ok(final.completionTimeMs >= seconds * 1000);
     assert.deepEqual(await complete(uid, session.sessionId), final);
   }
+  testedLeaders = await leaderboard(null);
   const rows = await leaderboard(owner);
   assert.deepEqual(rows.map((row) => row.nickname), ['Thảo Ly', 'Bảo An', 'Minh Hà']);
   assert.equal(rows[1].isMe, true);

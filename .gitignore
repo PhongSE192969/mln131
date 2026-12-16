@@ -11,3 +11,9 @@ qa/
 .env.production
 .env.development
 .env.test
+.env.*
+!.env.example
+.vercel/
+*.tsbuildinfo
+vite.config.js
+vite.config.d.ts

@@ -1,3 +1,4 @@
+import { controls, type Action } from '../core/controls';
 import Phaser from 'phaser';
 import { COLORS, GAME_HEIGHT, GAME_WIDTH, PLAYER, WORLD_HEIGHT } from '../config/constants';
 import { eventBridge } from '../core/EventBridge';
@@ -37,7 +38,12 @@ export class GameScene extends Phaser.Scene {
   private carriedAnswerId: string | null = null;
   private carriedVisual!: Phaser.GameObjects.Image;
   private carriedGlow?: Phaser.GameObjects.Image;
-  private actions = new Set<number>();
+  private orientation?: MediaQueryList;
+  private readonly interrupt = () => {
+    this.input.keyboard?.resetKeys();
+    this.player.clearQueuedActions();
+    this.pauseGame();
+  };
   private questionIndex = 0;
   private missionState = MissionState.INACTIVE;
   private questionOpen = false;
@@ -112,13 +118,25 @@ export class GameScene extends Phaser.Scene {
     }).setScrollFactor(0).setDepth(45).setVisible(false);
 
     const keyboard = this.input.keyboard!;
-    const { E, Q, H, ESC } = Phaser.Input.Keyboard.KeyCodes;
-    this.actions.clear();
-    for (const code of [E, Q, H, ESC]) {
+    const codes = Phaser.Input.Keyboard.KeyCodes;
+    const bindings: [number, Action][] = [
+      [codes.LEFT, 'left'], [codes.A, 'left'], [codes.RIGHT, 'right'], [codes.D, 'right'],
+      [codes.W, 'jump'], [codes.SPACE, 'jump'], [codes.SHIFT, 'dash'],
+      [codes.E, 'interact'], [codes.Q, 'drop'], [codes.H, 'hint'], [codes.ESC, 'pause'],
+    ];
+    controls.clear();
+    for (const [code, action] of bindings) {
+      const source = 'key-' + code;
       keyboard.addKey(code).on('down', () => {
-        if (this.onlineState !== 'pending' && !this.leavingLevel) this.actions.add(code);
-      });
+        if (this.onlineState !== 'pending' && !this.leavingLevel) controls.press(source, action);
+      }).on('up', () => controls.release(source));
     }
+    window.addEventListener('blur', this.interrupt);
+    window.addEventListener('pagehide', this.interrupt);
+    document.addEventListener('freeze', this.interrupt);
+    document.addEventListener('visibilitychange', this.onVisibility);
+    this.orientation = window.matchMedia('(orientation: portrait)');
+    this.orientation.addEventListener('change', this.interrupt);
 
     this.cameras.main.setBounds(0, 0, this.level.worldWidth, WORLD_HEIGHT).setZoom(1);
     this.cameras.main.startFollow(this.player, true, 0.08, 0.09, 0, 55).setDeadzone(200, 140).fadeIn(450, 3, 7, 18);
@@ -197,11 +215,10 @@ export class GameScene extends Phaser.Scene {
     }
 
     const prompt = this.getInteractionPrompt();
-    const { E, Q, H, ESC } = Phaser.Input.Keyboard.KeyCodes;
-    if (this.actions.delete(E)) this.interact(time);
-    if (this.actions.delete(Q)) this.dropCapsule();
-    if (this.actions.delete(H)) this.useHint();
-    if (this.actions.delete(ESC)) this.pauseGame();
+    if (controls.consume('interact')) this.interact(time);
+    if (controls.consume('drop')) this.dropCapsule();
+    if (controls.consume('hint')) this.useHint();
+    if (controls.consume('pause')) this.pauseGame();
     if (prompt !== this.lastPrompt || time - this.lastHudTick >= 100) {
       this.lastPrompt = prompt;
       this.lastHudTick = time;
@@ -513,7 +530,7 @@ export class GameScene extends Phaser.Scene {
     this.missionState = MissionState.SEARCHING_ANSWER;
     audioManager.play('interact');
     this.spawnShockwave(this.terminal.x, this.terminal.y - 30, this.level.accent);
-    this.showFeedback('info', 'Tìm ba viên phát sáng. Đến gần để đọc, nhấn E để nhặt.', 2700);
+    this.showFeedback('info', 'Tìm ba viên phát sáng. Đến gần để đọc và nhặt đáp án.', 2700);
   }
 
   private spawnCapsules(): void {
@@ -555,6 +572,20 @@ export class GameScene extends Phaser.Scene {
     this.capsules.clear();
     this.capsuleLabels.clear();
     this.capsuleAuras.clear();
+  }
+
+  private interactionLabel(): string | undefined {
+    if (this.onlineState === 'pending') return;
+    if (this.missionState === MissionState.SEARCHING_ANSWER && this.findNearbyCapsule()) return 'Nhặt';
+    if (withinRadius(this.player, this.portal, 125)) return this.portalUnlocked ? 'Qua cổng' : undefined;
+    if (this.portalUnlocked || !withinRadius(this.player, this.terminal, 130)) return;
+    switch (this.missionState) {
+      case MissionState.INACTIVE: return 'Mở câu';
+      case MissionState.CARRYING_ANSWER: return this.onlineState === 'retry' ? 'Thử lại' : 'Nộp';
+      case MissionState.MISSION_COMPLETED:
+      case MissionState.CORRECT_FEEDBACK: return 'Tiếp';
+      default: return 'Xem lại';
+    }
   }
 
   private getInteractionPrompt(): string | null {
@@ -622,7 +653,7 @@ export class GameScene extends Phaser.Scene {
     audioManager.play('collect');
     this.spawnBurst(this.player.x, this.player.y - 15, this.level.accent);
     this.spawnShockwave(capsule.x, capsule.y, this.level.accent);
-    this.showFeedback('info', 'Đã nhặt viên. Quay về thiết bị và nhấn E để nộp.', 1600);
+    this.showFeedback('info', 'Đã nhặt viên. Quay về thiết bị để nộp.', 1600);
   }
 
   private dropCapsule(): void {
@@ -818,13 +849,13 @@ export class GameScene extends Phaser.Scene {
     this.lastHudSignature = signature;
     eventBridge.emit('hud:update', {
       visible: true, nickname: ranked?.nickname ?? practice!.nickname,
-      mission: this.portalUnlocked ? 'Đi tới cổng chuyển cấp' : this.missionState === MissionState.INACTIVE ? 'Kích hoạt câu hỏi tại thiết bị đầu cuối' : this.feedback?.explanation ? 'Đọc giải thích rồi nhấn E tại thiết bị' : this.carriedAnswerId ? 'Mang viên về thiết bị để nộp' : 'Tìm và vận chuyển đáp án phù hợp',
+      mission: this.portalUnlocked ? 'Đi tới cổng chuyển cấp' : this.missionState === MissionState.INACTIVE ? 'Kích hoạt câu hỏi tại thiết bị đầu cuối' : this.feedback?.explanation ? 'Đọc giải thích rồi tiếp tục tại thiết bị' : this.carriedAnswerId ? 'Mang viên về thiết bị để nộp' : 'Tìm và vận chuyển đáp án phù hợp',
       missionState: this.missionState, score: ranked?.score ?? practice!.score,
       elapsed,
       level: this.level.name, levelIndex: this.level.index,
       completedLevels: ranked ? this.level.index - 1 + Number(this.portalUnlocked) : practice!.completedLevelIds.length,
       questionProgress: `${Math.min(this.questionIndex + 1, this.level.questionIds.length)}/${this.level.questionIds.length}`,
-      carried, nearbyAnswer: nearby, prompt, dashReady,
+      carried, nearbyAnswer: nearby, prompt, interaction: this.interactionLabel(), dashReady,
       feedback: this.feedback, questionOpen: this.questionOpen, question: this.questionOpen ? this.currentQuestion : null,
       hintAvailable: this.questionOpen && !this.hintUsed, hintText: this.hintText, portalUnlocked: this.portalUnlocked, online: this.onlineState,
     } satisfies HudState);
@@ -832,6 +863,7 @@ export class GameScene extends Phaser.Scene {
 
   private pauseGame(): void {
     if (!this.scene.isActive() || this.leavingLevel || this.onlineState === 'pending') return;
+    this.player.clearQueuedActions();
     this.scene.pause();
     this.scene.launch('PauseScene', { levelId: this.level.id, mode: this.mode });
   }
@@ -892,14 +924,23 @@ export class GameScene extends Phaser.Scene {
   }
 
   private resetInput(): void {
-    this.actions.clear();
+    controls.clear();
     this.input.keyboard?.resetKeys();
     this.player.clearQueuedActions();
     this.publishHud(true);
   }
 
+  private readonly onVisibility = () => {
+    if (document.hidden) this.interrupt();
+  };
+
   private cleanup(): void {
-    this.actions.clear();
+    window.removeEventListener('blur', this.interrupt);
+    window.removeEventListener('pagehide', this.interrupt);
+    document.removeEventListener('freeze', this.interrupt);
+    document.removeEventListener('visibilitychange', this.onVisibility);
+    this.orientation?.removeEventListener('change', this.interrupt);
+    controls.clear();
     this.events.off(Phaser.Scenes.Events.RESUME, this.resetInput, this);
     this.capsules.clear();
     this.capsuleLabels.clear();

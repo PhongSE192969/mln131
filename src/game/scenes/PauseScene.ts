@@ -40,7 +40,7 @@ export class PauseScene extends Phaser.Scene {
       if (ranked) this.scene.start('JourneyStartScene', { nickname: rankedJourney.progress?.nickname, mode: 'ranked' });
       else this.scene.start('GameScene', { levelId: this.levelId });
     });
-    addButton(this, 640, 435, 'CÀI ĐẶT ÂM THANH & ĐỒ HỌA', () => eventBridge.emit('ui:settings', undefined));
+    addButton(this, 640, 435, 'CÀI ĐẶT', () => eventBridge.emit('ui:settings', undefined));
     addButton(this, 640, 510, 'VỀ TRANG CHÍNH', () => {
       audioManager.stopMusic();
       this.scene.stop('GameScene');

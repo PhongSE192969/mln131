@@ -18,6 +18,8 @@ export const gameConfig: Phaser.Types.Core.GameConfig = {
   height: GAME_HEIGHT,
   parent: 'game-root',
   backgroundColor: '#030712',
+  // React owns touches outside the canvas. A HUD button can disappear mid-press.
+  input: { windowEvents: false },
   render: { antialias: true, pixelArt: false, roundPixels: true },
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH, width: GAME_WIDTH, height: GAME_HEIGHT },
   physics: {

@@ -1,3 +1,4 @@
+import { detectsTouch } from './touchSettings';
 import { eventBridge } from '../game/core/EventBridge';
 
 export type GraphicsQuality = 'high' | 'medium' | 'low';
@@ -10,10 +11,11 @@ class GraphicsSettings {
   private load(): GraphicsQuality {
     try {
       const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null;
-      return saved === 'low' || saved === 'medium' ? saved : 'high';
-    } catch {
-      return 'high';
-    }
+      if (saved === 'low' || saved === 'medium' || saved === 'high') return saved;
+    } catch { /* Use the capability preset. */ }
+    if (!detectsTouch()) return 'high';
+    const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+    return (memory && memory <= 4) || navigator.hardwareConcurrency <= 4 ? 'low' : 'medium';
   }
 
   getQuality(): GraphicsQuality {
@@ -25,7 +27,6 @@ class GraphicsSettings {
   }
 
   setQuality(quality: GraphicsQuality): void {
-    if (quality === this.quality) return;
     this.quality = quality;
     try {
       localStorage.setItem(STORAGE_KEY, quality);

@@ -7,7 +7,14 @@ export const GameCanvas = memo(function GameCanvas() {
 
   useEffect(() => {
     if (!gameRef.current) gameRef.current = new Phaser.Game(gameConfig);
+    const parent = document.getElementById('game-root')!;
+    const observer = new ResizeObserver(() => {
+      const game = gameRef.current;
+      if (game?.isBooted) game.scale.refresh();
+    });
+    observer.observe(parent);
     return () => {
+      observer.disconnect();
       gameRef.current?.destroy(true);
       gameRef.current = null;
     };

@@ -1,3 +1,4 @@
+import { detectsTouch } from '../../services/touchSettings';
 import Phaser from 'phaser';
 import { COLORS } from '../config/constants';
 import { eventBridge } from '../core/EventBridge';
@@ -19,6 +20,7 @@ export class ResultScene extends Phaser.Scene {
     audioManager.stopMusic();
     if (!result) { this.scene.start('MainMenuScene'); return; }
     audioManager.play('victory');
+    const touch = detectsTouch();
     const ranked = result.mode === 'ranked';
     if (ranked) rankedJourney.clearPointer();
     const offOverlay = eventBridge.on('ui:overlay', ({ open }) => { this.input.enabled = !open; });
@@ -48,7 +50,7 @@ export class ResultScene extends Phaser.Scene {
 
     addPanel(this, 360, 304, 500, 340, COLORS.green, 0.94);
     this.add.text(145, 152, 'KẾT QUẢ PHIÊN CHƠI', {
-      fontFamily: 'Chakra Petch, Arial, sans-serif', fontSize: '13px', fontStyle: 'bold', color: '#6ee7b7', letterSpacing: 2,
+      fontFamily: 'Chakra Petch, Arial, sans-serif', fontSize: touch ? '18px' : '13px', fontStyle: 'bold', color: '#6ee7b7', letterSpacing: 2,
     });
     const stats = [
       ['TỔNG ĐIỂM', `${result.score} / 1400`],
@@ -59,18 +61,18 @@ export class ResultScene extends Phaser.Scene {
     ];
     stats.forEach(([label, value], index) => {
       const y = 202 + index * 48;
-      this.add.text(145, y, label, { fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: '12px', color: '#94a3b8' });
+      this.add.text(145, y, label, { fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: touch ? '18px' : '13px', color: '#94a3b8' });
       this.add.text(575, y - 5, value, {
-        fontFamily: 'Chakra Petch, Arial, sans-serif', fontSize: '20px', fontStyle: 'bold', color: index === 0 ? '#6ee7b7' : '#e0f2fe',
+        fontFamily: 'Chakra Petch, Arial, sans-serif', fontSize: touch ? '25px' : '20px', fontStyle: 'bold', color: index === 0 ? '#6ee7b7' : '#e0f2fe',
       }).setOrigin(1, 0);
     });
 
     addPanel(this, 920, 304, 500, 340, COLORS.violet, 0.94);
     this.add.text(705, 152, ranked ? 'THÀNH TÍCH XẾP HẠNG' : 'BỤC VINH DANH CỤC BỘ', {
-      fontFamily: 'Chakra Petch, Arial, sans-serif', fontSize: '13px', fontStyle: 'bold', color: '#c4b5fd', letterSpacing: 2,
+      fontFamily: 'Chakra Petch, Arial, sans-serif', fontSize: touch ? '18px' : '13px', fontStyle: 'bold', color: '#c4b5fd', letterSpacing: 2,
     });
     this.add.text(705, 176, ranked ? 'Xếp hạng dựa trên lượt chơi tốt nhất của bạn' : 'Top 3 thành tích tốt nhất trên thiết bị này', {
-      fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: '11px', color: '#94a3b8',
+      fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: touch ? '16px' : '11px', color: '#94a3b8',
     });
 
     const leaderboard = ranked ? [] : gameRepository.getLeaderboard().slice(0, 5);
@@ -88,13 +90,13 @@ export class ResultScene extends Phaser.Scene {
         const bar = this.add.rectangle(x, baseY, 118, h, color, 0.28).setOrigin(0.5, 1).setScale(1, 0.03).setStrokeStyle(1.5, color, 0.85);
         this.tweens.add({ targets: bar, scaleY: 1, duration: 520 + idx * 120, ease: 'Back.out' });
         this.add.text(x, baseY - h - 38, medal, { fontFamily: 'Chakra Petch, Arial, sans-serif', fontSize: '16px', fontStyle: 'bold', color: '#fef08a' }).setOrigin(0.5);
-        this.add.text(x, baseY - h - 18, entry.nickname.length > 11 ? entry.nickname.slice(0, 10) + '…' : entry.nickname, { fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: '12px', fontStyle: 'bold', color: '#f8fafc' }).setOrigin(0.5);
+        this.add.text(x, baseY - h - 18, entry.nickname.length > 11 ? entry.nickname.slice(0, 10) + '…' : entry.nickname, { fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: touch ? '18px' : '13px', fontStyle: 'bold', color: '#f8fafc' }).setOrigin(0.5);
         this.add.text(x, baseY - 22, `${entry.score}`, { fontFamily: 'Chakra Petch, Arial, sans-serif', fontSize: '14px', fontStyle: 'bold', color: '#e2e8f0' }).setOrigin(0.5);
       });
       leaderboard.slice(3, 5).forEach((entry, i) => {
         const y = 372 + i * 32;
-        this.add.text(705, y, `${i + 4}. ${entry.nickname}`, { fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: '13px', color: '#cbd5e1' });
-        this.add.text(1135, y, `${entry.score} • ${formatTime(entry.completionSeconds)}`, { fontFamily: 'Chakra Petch, Arial, sans-serif', fontSize: '13px', color: '#e2e8f0' }).setOrigin(1, 0);
+        this.add.text(705, y, `${i + 4}. ${entry.nickname}`, { fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: touch ? '18px' : '13px', color: '#cbd5e1' });
+        this.add.text(1135, y, `${entry.score} • ${formatTime(entry.completionSeconds)}`, { fontFamily: 'Chakra Petch, Arial, sans-serif', fontSize: touch ? '18px' : '13px', color: '#e2e8f0' }).setOrigin(1, 0);
       });
     } else if (ranked) {
       const detail = this.add.text(920, 285, 'Đang tải hạng và kỷ lục…', {
@@ -118,7 +120,7 @@ export class ResultScene extends Phaser.Scene {
       ['VỀ TRANG CHÍNH', () => this.scene.start('MainMenuScene')],
     ] as const;
     actions.forEach(([label, action], index) => {
-      addButton(this, index % 2 === 0 ? 360 : 920, index < 2 ? 508 : 569, label, action, index === 0).setScale(0.84);
+      addButton(this, index % 2 === 0 ? 360 : 920, index < 2 ? 508 : 569, label, action, index === 0).setScale(touch ? 0.86 : 0.84);
     });
 
     addPanel(this, 640, 660, 1060, 96, COLORS.cyan, 0.92);
@@ -131,7 +133,7 @@ export class ResultScene extends Phaser.Scene {
     recap.forEach((text, index) => {
       const x = 135 + (index % 2) * 510;
       const y = 628 + Math.floor(index / 2) * 35;
-      this.add.text(x, y, text, { fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: '13.5px', color: '#cbd5e1', wordWrap: { width: 480 } });
+      this.add.text(x, y, text, { fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: touch ? '16px' : '13.5px', color: '#cbd5e1', wordWrap: { width: 480 } });
     });
   }
 }

@@ -35,9 +35,9 @@ export class MainMenuScene extends Phaser.Scene {
 
     addButton(this, 640, 336, 'BẮT ĐẦU NHIỆM VỤ', () => this.startMission(), true);
     addButton(this, 640, 410, 'HƯỚNG DẪN ĐIỀU KHIỂN', () => this.scene.start('TutorialScene'));
-    addButton(this, 640, 484, 'CÀI ĐẶT ÂM THANH & ĐỒ HỌA', () => eventBridge.emit('ui:settings', undefined));
-    addButton(this, 640, 558, 'TOÀN MÀN HÌNH', () => eventBridge.emit('ui:fullscreen', undefined));
-    addButton(this, 640, 632, 'BẢNG XẾP HẠNG', () => eventBridge.emit('ui:leaderboard', undefined));
+    addButton(this, 640, 484, 'CÀI ĐẶT', () => eventBridge.emit('ui:settings', undefined));
+    if (document.fullscreenEnabled) addButton(this, 640, 558, 'TOÀN MÀN HÌNH', () => eventBridge.emit('ui:fullscreen', undefined));
+    addButton(this, 640, document.fullscreenEnabled ? 632 : 558, 'BẢNG XẾP HẠNG', () => eventBridge.emit('ui:leaderboard', undefined));
 
     this.unsubscribeNickname = eventBridge.on('game:nickname', (options) => this.beginWithNickname(options));
     this.unsubscribeOverlay = eventBridge.on('ui:overlay', ({ open }) => { this.input.enabled = !open; });

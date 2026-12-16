@@ -82,7 +82,7 @@ export class IntroCinematicScene extends Phaser.Scene {
       this.progressDots.push(this.add.rectangle(GAME_WIDTH / 2 + (idx - 1) * 44, 515, 30, 5, 0x334155));
     });
 
-    addButton(this, GAME_WIDTH / 2, 608, 'BỎ QUA  [SPACE]', () => this.finish(), false);
+    addButton(this, GAME_WIDTH / 2, 608, 'BỎ QUA', () => this.finish(), false);
     this.input.keyboard?.once('keydown-SPACE', () => this.finish());
     this.input.keyboard?.once('keydown-ENTER', () => this.finish());
     this.input.keyboard?.once('keydown-ESC', () => this.finish());

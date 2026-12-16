@@ -1,18 +1,16 @@
+import { controls } from '../core/controls';
 import Phaser from 'phaser';
 import { COLORS, PLAYER } from '../config/constants';
 import { audioManager } from '../../services/AudioManager';
 import { graphicsSettings } from '../../services/graphicsSettings';
 
 export class Player extends Phaser.Physics.Arcade.Sprite {
-  private readonly keys: Record<'left' | 'right' | 'leftAlt' | 'rightAlt' | 'jump' | 'jumpAlt' | 'dash', Phaser.Input.Keyboard.Key>;
   private lastGroundedAt = -1000;
   private jumpPressedAt = -1000;
   private dashEndsAt = 0;
   private lastDashAt = -PLAYER.dashCooldownMs;
   private facing = 1;
   private previousJumpDown = false;
-  private jumpQueued = false;
-  private dashQueued = false;
   private airDashUsed = false;
   private readonly dust = new Map<'step' | 'land', Phaser.GameObjects.Particles.ParticleEmitter>();
   private wasGrounded = false;
@@ -31,20 +29,6 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.setSize(32, 74).setOffset(24, 14);
     this.setMaxVelocity(PLAYER.dashSpeed, 900);
     this.playAnim('explorer-idle');
-
-    const keyboard = scene.input.keyboard!;
-    this.keys = {
-      left: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.LEFT),
-      right: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.RIGHT),
-      leftAlt: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.A),
-      rightAlt: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D),
-      jump: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.W),
-      jumpAlt: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE),
-      dash: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SHIFT),
-    };
-    this.keys.jump.on('down', () => { this.jumpQueued = true; });
-    this.keys.jumpAlt.on('down', () => { this.jumpQueued = true; });
-    this.keys.dash.on('down', () => { this.dashQueued = true; });
   }
 
   private playAnim(key: string, ignoreIfPlaying = true): void {
@@ -76,14 +60,13 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.airDashUsed = false;
     }
 
-    const jumpDown = this.keys.jump.isDown || this.keys.jumpAlt.isDown;
-    const tapped = this.jumpQueued;
-    const dash = this.dashQueued;
-    this.jumpQueued = this.dashQueued = false;
+    const jumpDown = controls.down('jump');
+    const tapped = controls.consume('jump');
+    const dash = controls.consume('dash');
     if (tapped || (jumpDown && !this.previousJumpDown)) this.jumpPressedAt = time;
     const released = !jumpDown && this.previousJumpDown;
     this.previousJumpDown = jumpDown;
-    const direction = Number(this.keys.right.isDown || this.keys.rightAlt.isDown) - Number(this.keys.left.isDown || this.keys.leftAlt.isDown);
+    const direction = Number(controls.down('right')) - Number(controls.down('left'));
     if (dash && !this.airDashUsed && time - this.lastDashAt >= PLAYER.dashCooldownMs) {
       if (direction) this.facing = direction;
       this.setFlipX(this.facing < 0);
@@ -148,7 +131,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   }
 
   clearQueuedActions(): void {
-    this.jumpQueued = this.dashQueued = this.previousJumpDown = false;
+    controls.clear();
+    this.previousJumpDown = false;
     this.jumpPressedAt = -1000;
   }
 

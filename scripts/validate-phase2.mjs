@@ -3,6 +3,7 @@ import { build } from 'esbuild';
 const result = await build({
   stdin: {
     contents: `
+      export { controls } from './src/game/core/controls.ts';
       import { questionBank } from './src/game/data/questions.ts';
       import { levels } from './src/game/levels/levelCatalog.ts';
       import { SCORE_RULES, applyScore, sortLeaderboard } from './src/game/systems/scoring.ts';
@@ -45,6 +46,24 @@ const result = await build({
 
 const code = result.outputFiles[0].text;
 const module = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+const { controls } = module;
+controls.press('key-68', 'right');
+controls.press('touch-1', 'right');
+controls.press('touch-2', 'jump');
+controls.press('touch-3', 'dash');
+controls.release('touch-2');
+if (!controls.consume('jump') || controls.consume('jump') || controls.down('jump')) throw Error('Lost or doubled tap');
+controls.releaseTouch('right');
+if (!controls.down('right') || !controls.consume('dash')) throw Error('Independent control sources failed');
+controls.release('key-68');
+if (controls.down('right')) throw Error('Stuck movement');
+controls.press('touch-4', 'interact');
+controls.press('key-69', 'interact');
+if (!controls.consume('interact') || controls.consume('interact')) throw Error('Duplicated command');
+controls.press('touch-5', 'drop');
+controls.clear();
+if (controls.down('dash') || controls.consume('drop')) throw Error('Actions survived pause');
+console.log('Controls passed: multiple fingers, mixed keyboard, single tap, release and pause.');
 const { questionBank, levels, SCORE_RULES, applyScore, sortLeaderboard, GameScene, sessionManager, gameRepository, MissionState } = module;
 const nativeFetch = globalThis.fetch;
 globalThis.fetch = async (url) => {

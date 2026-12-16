@@ -122,6 +122,7 @@ export interface HudState {
   carried: string | null;
   nearbyAnswer: string | null;
   prompt: string | null;
+  interaction?: string;
   dashReady: number;
   feedback: FeedbackState | null;
   questionOpen: boolean;

@@ -1,3 +1,4 @@
+import { detectsTouch } from '../../services/touchSettings';
 import Phaser from 'phaser';
 import { eventBridge } from '../core/EventBridge';
 import { levelsById } from '../levels/levelCatalog';
@@ -27,12 +28,12 @@ export class LevelSummaryScene extends Phaser.Scene {
       fontFamily: 'Chakra Petch, Arial, sans-serif', fontSize: '13px', fontStyle: 'bold', color: level.accentCss, letterSpacing: 2,
     });
     this.add.text(260, 262, level.summary, {
-      fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: '19px', color: '#e2e8f0', wordWrap: { width: 760 }, lineSpacing: 9,
+      fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: detectsTouch() ? '24px' : '19px', color: '#e2e8f0', wordWrap: { width: 760 }, lineSpacing: 9,
     });
 
     const progressionText = next ? `Khu vực kế tiếp: Cấp ${next.index} — ${next.name}` : 'Đã khôi phục đủ bốn lõi Lò phản ứng Tri thức';
-    this.add.text(640, 472, progressionText, {
-      fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: '16px', fontStyle: 'bold', color: '#a5f3fc',
+    this.add.text(640, 478, progressionText, {
+      fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: detectsTouch() ? '20px' : '16px', fontStyle: 'bold', color: '#a5f3fc',
     }).setOrigin(0.5);
 
     addButton(this, 640, 552, next ? 'TIẾP TỤC HÀNH TRÌNH' : 'XEM KẾT QUẢ', () => {

@@ -1,3 +1,4 @@
+import { detectsTouch } from '../../services/touchSettings';
 import Phaser from 'phaser';
 import { COLORS, GAME_HEIGHT, GAME_WIDTH } from '../config/constants';
 import { graphicsSettings } from '../../services/graphicsSettings';
@@ -11,14 +12,14 @@ export function addButton(scene: Phaser.Scene, x: number, y: number, label: stri
   const leftAccent = scene.add.rectangle(-155, 0, 4, 34, primary ? COLORS.cyan : COLORS.violet, 0.9);
   const text = scene.add.text(0, 0, label, {
     fontFamily: 'Chakra Petch, Arial, sans-serif',
-    fontSize: '17px',
+    fontSize: detectsTouch() ? '23px' : '17px',
     fontStyle: 'bold',
     color: primary ? '#ecfeff' : '#cbd5e1',
     letterSpacing: 1.5,
   }).setOrigin(0.5);
 
   if (text.width > 286) text.setScale(286 / text.width);
-  const button = scene.add.container(x, y, [glow, body, leftAccent, text]).setSize(336, 58).setInteractive({ useHandCursor: true });
+  const button = scene.add.container(x, y, [glow, body, leftAccent, text]).setSize(336, detectsTouch() ? 72 : 58).setInteractive({ useHandCursor: true });
   const scale = (factor: number) => {
     scene.tweens.killTweensOf(button);
     scene.tweens.add({ targets: button, scale: factor * (button.getData('baseScale') ?? 1), duration: 110, ease: 'Quad.out' });
@@ -34,8 +35,18 @@ export function addButton(scene: Phaser.Scene, x: number, y: number, label: stri
     body.setFillStyle(primary ? 0x083344 : 0x0b1324);
     body.setStrokeStyle(2, accent, 0.95);
   });
-  button.on('pointerdown', () => scale(0.98));
-  button.on('pointerup', () => { scale(1.035); action(); });
+  let pressed: number | undefined;
+  button.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+    pressed = pointer.id;
+    scale(0.98);
+  });
+  button.on('pointerout', () => { pressed = undefined; });
+  button.on('pointerup', (pointer: Phaser.Input.Pointer) => {
+    if (pressed !== pointer.id) return;
+    pressed = undefined;
+    scale(1.035);
+    action();
+  });
   return button;
 }
 

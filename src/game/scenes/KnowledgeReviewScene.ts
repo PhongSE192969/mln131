@@ -1,3 +1,4 @@
+import { detectsTouch } from '../../services/touchSettings';
 import Phaser from 'phaser';
 import { COLORS } from '../config/constants';
 import { eventBridge } from '../core/EventBridge';
@@ -22,7 +23,7 @@ export class KnowledgeReviewScene extends Phaser.Scene {
         fontFamily: 'Chakra Petch, Arial, sans-serif', fontSize: '18px', fontStyle: 'bold', color: level.accentCss,
       });
       this.add.text(x, y + 36, level.summary, {
-        fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: '14px', color: '#cbd5e1', wordWrap: { width: 490 }, lineSpacing: 6,
+        fontFamily: 'Be Vietnam Pro, Arial, sans-serif', fontSize: detectsTouch() ? '21px' : '14px', color: '#cbd5e1', wordWrap: { width: 490 }, lineSpacing: 6,
       });
     });
     addButton(this, 640, 650, 'QUAY LẠI KẾT QUẢ', () => this.scene.start('ResultScene', { result }), true);

@@ -1,3 +1,4 @@
+import { touchSettings } from '../services/touchSettings';
 import { useCallback, useEffect, useState, type SyntheticEvent } from 'react';
 import { audioManager } from '../services/AudioManager';
 import { graphicsSettings, type GraphicsQuality } from '../services/graphicsSettings';
@@ -6,6 +7,7 @@ import { lockGameInput, unlockGameInput } from '../utils/gameInputLock';
 
 export function SettingsModal() {
   const [open, setOpen] = useState(false);
+  const [touch, setTouch] = useState(touchSettings.mode);
   const [audio, setAudio] = useState(audioManager.getState());
   const [quality, setQuality] = useState<GraphicsQuality>(graphicsSettings.getQuality());
   const openModal = useCallback(() => setOpen(true), []);
@@ -77,6 +79,19 @@ export function SettingsModal() {
           <p className="mt-2 text-xs leading-relaxed text-slate-300">
             {quality === 'high' ? 'Đầy đủ ánh sáng, hạt và vệt lướt.' : quality === 'medium' ? 'Giữ quầng sáng, giảm hạt và tắt vệt lướt.' : 'Giảm ánh sáng và tắt các hiệu ứng hạt.'}
           </p>
+        </div>
+
+        <div className="mt-4 border-t border-slate-700/70 pt-3">
+          <div className="font-display text-xs font-bold uppercase tracking-wider text-slate-300">Điều khiển cảm ứng</div>
+          <div className="mt-2 grid grid-cols-3 gap-2">
+            {(['auto', 'on', 'off'] as const).map((mode, i) => (
+              <button key={mode} aria-pressed={touch === mode}
+                className="rounded-md border border-slate-700 bg-slate-900/60 py-3 text-xs font-bold text-slate-300 aria-pressed:border-cyan-400 aria-pressed:bg-cyan-950 aria-pressed:text-cyan-100"
+                onClick={() => { touchSettings.set(mode); setTouch(mode); }}>
+                {['Tự động', 'Bật', 'Tắt'][i]}
+              </button>
+            ))}
+          </div>
         </div>
 
         <button
